@@ -38,12 +38,26 @@ Code: `lib/features/auth/auth_controller.dart` (`AuthMode.localOnly | signedOut 
 → **~10–40 small requests/day/user, ~3–6 KB/day/user, ~1–2 MB/user/year.** Free tier (500 MB DB) ≈ hundreds of user-years.
 Staff reads: one query per student-range, e.g. `daily_summaries?user_id=eq.X&day=gte.D1&select=day,device_id,score,…` (PK index).
 
-## Schema summary (see migration for details)
+## Organizations & consent (migration 2)
+| RPC | Who | Effect |
+|---|---|---|
+| `create_organization(name)` → (org_id, join_code) | any signed-in user (≤20 orgs) | creates org, caller = active admin |
+| `join_organization(code)` | any signed-in user | active member (also accepts a pending invite) |
+| `admin_invite_member(org, email, role)` → invited/updated/not_found | org admin | pending membership |
+| `accept_invitation(org)` / `leave_organization(org)` | the invited/member user | activate / withdraw consent (last admin can't leave while others remain) |
+| `admin_set_role`, `admin_remove_member`, `admin_regenerate_join_code` | org admin | management |
+| `my_memberships()` | self | own orgs incl. pending invites |
+| `org_members(org)` | staff of that org | members with email; names hidden while pending |
+Join codes are in `organization_codes` (readable by admins only). All RPCs: SECURITY DEFINER, empty search_path, explicit `auth.uid()` checks, EXECUTE only for `authenticated`.
+App: one `my_memberships` call when Settings opens or after a change; result cached locally for offline display.
+
+## Schema summary (see migrations for details)
 | Table | Key | Notes |
 |---|---|---|
 | organizations | id | read by members |
-| memberships | (org_id, user_id) | role member/coach/teacher/admin; client read-only |
-| profiles | id = auth.uid | display_name, occupation, birth_year, settings |
+| memberships | (org_id, user_id) | role member/coach/teacher/admin, invited_by, share_consent_at (null = pending); changed only via RPCs |
+| organization_codes | org_id | 8-char join code; admins only |
+| profiles | id = auth.uid | display_name, occupation, birth_year, settings, privacy_version, privacy_accepted_at (upserted when consent is accepted → creates the row) |
 | devices | id (client UUID) | ble_name, model, fw, last_seen_at |
 | daily_summaries | (user_id, day, device_id) | totals, score, `hourly` [[good,warn,slouch,moving,mean_ddeg]×24], `events` [[start_s,dur_s,state,peak_ddeg]…] |
 | sessions | id (client UUID) | started/ended, label, score, stats, deleted_at |
@@ -53,12 +67,18 @@ Staff reads: one query per student-range, e.g. `daily_summaries?user_id=eq.X&day
 - Indexes: `(user_id, updated_at)` for delta pulls on all synced tables; FK indexes.
 
 ## Setup steps (user, once)
-1. **Apply schema**: Supabase Dashboard → SQL Editor → paste `supabase/migrations/20261224120000_init.sql` → Run.
+1. **Apply schema** (in order): Supabase Dashboard → SQL Editor → paste and run each file in `supabase/migrations/`:
+   - `20261224120000_init.sql` — ✅ applied 2026-12-25 (verified: all 7 tables exist, anon gets 401)
+   - `20261225090000_orgs_invites_consent.sql` — ⏳ not applied yet
    (Later: install Supabase CLI, `supabase link`, `supabase db push` — or connect the Supabase MCP server so Claude can apply/verify.)
 2. **Email templates** (Auth → Email Templates): add `{{ .Token }}` to **Confirm signup** and **Reset password** so the app's 6-digit-code flows work (no deep links needed on Linux).
    Dev shortcut: Auth → Providers → Email → turn off "Confirm email".
+   - **Templates are locked (read-only) until Custom SMTP is enabled** (Supabase policy since 2024-09). Verified by user 2026-12-25. → For now: turn off "Confirm email". Before real users: add free SMTP (e.g. Brevo free tier), then edit templates.
+   - Path: Dashboard → Authentication → Emails → Templates → "Confirm signup" / "Reset Password" → put `{{ .Token }}` in the body → Save.
+   - Code length = Authentication → Sign In / Providers → Email → "Email OTP Length" (app accepts ≥6).
+   - Built-in mailer (free) is rate-limited and only delivers to the project's team-member addresses → for other testers add free custom SMTP (Authentication → Emails → SMTP Settings, e.g. Resend/Brevo free tier) or turn off "Confirm email".
 3. **Free-tier pause**: project pauses after 7 days without activity — open the dashboard or use the app weekly.
-4. To make someone staff: insert into `organizations` and `memberships` (role `teacher`/`coach`/`admin`) in the Table Editor.
+4. Organizations are managed in the app: Settings → Class / Organization → Create (you become admin and get a join code). Admin-add by email: `select admin_invite_member('<org_id>', 'student@example.com', 'member');` until the staff dashboard exists.
 
 ## Verified 2026-12-24
 - Project reachable with the publishable key; email auth enabled; email confirmation ON (autoconfirm false).

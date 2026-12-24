@@ -5,7 +5,7 @@
 - [x] Flutter project in `POSTURA/` (android, ios, linux)
 - [x] FlexColorScheme light/dark theme + `PostureColors` extension, theme mode persisted
 - [x] Responsive shell (bottom nav / rail), 4 tabs with demo data styled after `refimg/`
-- [x] Widget test: all tabs × iPhone/iPad × portrait/landscape × light/dark — passing
+- [x] Widget tests: tabs, sign-in, consent, settings+orgs × phone/iPad × orientations × themes — 30 passing
 - [x] Linux window 430×900, title "Postura"
 - [x] Docs: CLAUDE.md, PLAN, DECISIONS, CLOUD_SYNC, BLE_PROTOCOL, PROGRESS
 - [ ] **User action:** install Linux build deps: `sudo apt install clang cmake ninja-build libgtk-3-dev` then `flutter run -d linux`
@@ -27,8 +27,14 @@
 - [x] Sign-in screen: sign in, sign up + 6-digit confirm code, forgot password via code; responsive; tested
 - [x] Settings → Account card (status, sign out with confirm)
 - [x] SQL migration + RLS (orgs/memberships, staff read-only) — tested on local Postgres (`tools/test_migration.py`)
-- [ ] **User action:** apply migration in Supabase SQL editor; add `{{ .Token }}` to Confirm signup + Reset password email templates
-- [ ] Profile upsert on first sign-in
+- [x] Migration 1 applied on Supabase (2026-12-25, verified via REST)
+- [x] Migration 2: org join codes + admin invites (pending → accept) + consent-gated staff access + member/role RPCs — tested locally (30+ checks)
+- [x] Privacy notice + consent screen (router: sign-in → consent → app); consent upserted to `profiles` (creates profile row), retried when back online
+- [x] Settings → Class / Organization card: join with code (with share consent), accept/decline invites, leave, create org (shows join code); cached for offline
+- [ ] **User action:** run migration 2 in SQL editor; turn off "Confirm email" for dev (templates locked without custom SMTP)
+- [ ] Before real users: free custom SMTP (Brevo/Resend) → add `{{ .Token }}` to Confirm signup + Reset password templates
+- [ ] Staff dashboard (`/staff`, pending D-021)
+- [ ] Account deletion flow (D-022)
 - [ ] Drift outbox + SyncService (batched upserts, delta pulls, triggers per CLOUD_SYNC.md) — needs Phase 3 DB
 - [ ] Per-user local DB file (D-019)
 ### Phase 5 — notifications + background BLE
@@ -42,3 +48,4 @@
 ## Session log
 - **2026-12-24** — Chose Flutter; sniffed nRF52840 over BlueZ (found truncation bug); created project, theme, responsive shell, 4 demo screens, layout tests (8/8 pass, analyze clean); wrote plan + cloud sync proposal. Next: user installs Linux deps & answers D-007/D-008/D-010…D-013/D-016; then Phase 1 BLE.
 - **2026-12-24 (2)** — Decisions: Supabase, online-first-then-offline auth, multi-device/day, events packed in daily rows, staff (teacher/coach/admin) read access, firmware treated as company-custom/assumed OK. Installed Supabase agent skills (.claude/skills). Wrote + locally tested migration/RLS; added Supabase init, auth controller, sign-in flow, account card; 16/16 widget tests pass, analyze clean. Verified project reachable; migration not applied yet. Next: user applies SQL + email templates + installs Linux deps → Phase 1 BLE on Linux, then Phase 3 Drift + outbox.
+- **2026-12-25** — User applied migration 1 (verified). Decided D-017 (consent wording, draft) and D-020 (join code + admin invite). Wrote migration 2 (codes, invites, consent-gated staff access, RPCs) + rewrote RLS tests (pass; verified a broken expectation fails). Added privacy notice/consent screen + router gate, consent→profiles upsert, Settings org card. 30/30 tests, analyze clean. Proposed D-021 (staff dashboard inside this project, web/desktop). Next: user runs migration 2 + email templates + Linux deps; answer D-021; then Phase 1 BLE.

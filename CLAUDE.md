@@ -35,6 +35,9 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - `core/widgets/` – RingGauge, PageBody (max width 1200), ResponsiveGrid, AppCard, Caption
 - `core/config/env.dart` – SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY from dart-define (absent → local-only mode)
 - `features/auth/` – AuthController (online/offline/signedOut/localOnly), SignInScreen (code-based confirm/reset)
+- `features/consent/` – privacy notice text + version, ConsentController (local + profiles upsert), ConsentScreen
+- `features/orgs/` – OrgRepository (RPCs, cached memberships), OrgCard in Settings
+- Router gate order: sign-in → consent → app (`router.dart`)
 - `features/{dashboard,trends,coach,settings}/` – screens (currently demo data)
 
 ## Commands
@@ -46,5 +49,6 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 ## Rules
 - Use `context.postureColors` / `Theme.of(context).colorScheme` — never hard-code colours in widgets.
 - Every screen must pass `flutter test` at all 4 sizes in both themes (no overflow).
+- Any DB change = new file in `supabase/migrations/` + extend `supabase/tests/rls_test.sql` + run `tools/test_migration.py`. Record in CLOUD_SYNC.md which migrations are applied to the live project.
 - Raw IMU samples never go to the cloud (see CLOUD_SYNC.md). UI reads from the local DB only.
 - Secrets (Supabase URL/anon key) via `--dart-define-from-file=env.json` (gitignored); never commit service keys.

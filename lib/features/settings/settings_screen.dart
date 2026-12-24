@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import '../../core/widgets/page_body.dart';
 import '../auth/auth_controller.dart';
+import '../orgs/org_card.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -164,7 +165,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const Caption('Preferences'),
         const SizedBox(height: 12),
         ResponsiveGrid(
-            maxColumns: 2, children: [const _AccountCard(), appearance]),
+            maxColumns: 2,
+            children: [const _AccountCard(), const OrgCard(), appearance]),
       ],
     );
   }

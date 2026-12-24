@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:postura/core/theme/app_theme.dart';
 import 'package:postura/core/theme/theme_mode_provider.dart';
 import 'package:postura/features/auth/sign_in_screen.dart';
+import 'package:postura/features/consent/consent_screen.dart';
+import 'package:postura/features/consent/privacy_notice.dart';
 import 'package:postura/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,8 +22,10 @@ void main() {
   for (final dark in [false, true]) {
     for (final entry in sizes.entries) {
       testWidgets('${entry.key} ${dark ? "dark" : "light"}', (tester) async {
-        SharedPreferences.setMockInitialValues(
-            {'theme_mode': dark ? 'dark' : 'light'});
+        SharedPreferences.setMockInitialValues({
+          'theme_mode': dark ? 'dark' : 'light',
+          'consent.local': kPrivacyVersion,
+        });
         final prefs = await SharedPreferences.getInstance();
         tester.view.physicalSize = entry.value * 3;
         tester.view.devicePixelRatio = 3;
@@ -69,6 +73,40 @@ void main() {
         await tester.tap(find.text('Sign up'));
         await tester.pumpAndSettle(); // validation errors must not overflow
         expect(find.text('Enter a valid email'), findsOneWidget);
+      });
+
+      testWidgets('consent ${entry.key} ${dark ? "dark" : "light"}',
+          (tester) async {
+        SharedPreferences.setMockInitialValues(
+            {'theme_mode': dark ? 'dark' : 'light'});
+        final prefs = await SharedPreferences.getInstance();
+        tester.view.physicalSize = entry.value * 3;
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+
+        // Full app, consent not yet given -> router must show ConsentScreen.
+        await tester.pumpWidget(ProviderScope(
+          overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+          child: const PosturaApp(),
+        ));
+        await tester.pumpAndSettle();
+        expect(find.byType(ConsentScreen), findsOneWidget);
+        final button = find.text('Agree and continue');
+        await tester.ensureVisible(button);
+        await tester.tap(button); // disabled until both boxes ticked
+        await tester.pumpAndSettle();
+        expect(find.byType(ConsentScreen), findsOneWidget);
+
+        for (final box in [kConsentAgree, kConsentAge]) {
+          await tester.ensureVisible(find.text(box));
+          await tester.tap(find.text(box));
+          await tester.pumpAndSettle();
+        }
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.byType(ConsentScreen), findsNothing);
+        expect(prefs.getString('consent.local'), kPrivacyVersion);
       });
     }
   }

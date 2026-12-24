@@ -23,6 +23,11 @@ Format: ID · date · status (DECIDED / PROPOSED / OPEN) · decision · why.
 - **D-018** · 2026-12-24 · DECIDED · Server sets `updated_at` (trigger) so delta pulls are immune to phone clock skew; pulls use a small overlap window and idempotent local upserts.
 - **D-019** · 2026-12-24 · DECIDED · One local DB file per user (`postura_<userId>.sqlite`) so a different account on the same phone never mixes data; signing out keeps unsynced rows for that user.
 
+- **D-017** · 2026-12-25 · DECIDED (draft text) · In-app **privacy notice + consent** before first use (`lib/features/consent/privacy_notice.dart`, version `2026-12-25`): what stays on phone, what uploads, who can see it, not a medical device, choices, minors need guardian agreement. Two checkboxes (agree + age/guardian). Accepted version stored locally per user and in `profiles.privacy_version/privacy_accepted_at`; bumping the version re-asks everyone. **Text is a draft — have it reviewed before release.**
+- **D-020** · 2026-12-25 · DECIDED · Join an organization **both ways**: (a) student enters the admin's 8-char join code (consent given in the join dialog), (b) admin adds an existing account by email → **pending invitation** the student must accept in the app. Staff see a student's data only while both memberships are active (`share_consent_at` set); leaving = consent withdrawn, access ends immediately. Anyone signed in can create an org (max 20) and becomes its admin. RPCs in migration `20261225090000_orgs_invites_consent.sql`.
+
+## Proposed
+- **D-021** · 2026-12-25 · PROPOSED (awaiting user OK) · **Staff dashboard lives in this Flutter project** as a role-gated `/staff` route section (shown only to coach/teacher/admin), responsive from iPad to PC (table/master-detail layouts at ≥1000dp). PC access via Flutter **web** build (add `web` platform) and/or Linux/Windows desktop; optional separate entrypoint `lib/main_staff.dart` so the web build excludes BLE. Why: shared auth, models, theme, Supabase client and RLS; one codebase to keep correct.
+
 ## Open
-- **D-017** · OPEN · Data retention & privacy/consent text (health-related data; students may be minors → check applicable local privacy law, consent before staff can view).
-- **D-020** · OPEN · How users join an organization (invite code RPC vs admin adds them) and what the staff dashboard is (Flutter web vs separate app).
+- **D-022** · OPEN · Data retention periods for cloud data and an in-app "delete my account" flow (needs an Edge Function using the service role).
