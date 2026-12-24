@@ -1,0 +1,28 @@
+# Decisions log
+
+Format: ID · date · status (DECIDED / PROPOSED / OPEN) · decision · why.
+
+## Decided
+- **D-001** · 2026-12-24 · DECIDED · **Flutter** for iOS + Android (+ Linux desktop for dev). Why: only option with BLE on Linux desktop (flutter_blue_plus) so the real sensor can be tested on Ubuntu without a phone; one codebase; Flutter already installed.
+- **D-002** · 2026-12-24 · DECIDED · **Main test target = Linux desktop** this phase; layout verified by widget tests at phone/iPad sizes. Android emulator not used for BLE (no real BLE passthrough).
+- **D-003** · 2026-12-24 · DECIDED · **No payments this phase.** iPhone testing via Codemagic free unsigned build + free-Apple-ID sideload, or a borrowed Mac (Xcode + free Apple ID allows `flutter run` over USB, 7-day profiles, 3 apps max).
+- **D-004** · 2026-12-24 · DECIDED · Project lives directly in `POSTURA/` (package name `postura`, org `com.postura`), platforms android, ios, linux.
+- **D-005** · 2026-12-24 · DECIDED · UI follows `refimg/`; theming via **FlexColorScheme** with light + dark (+ system), user-selectable in Settings. Brand cyan `#00E5F0` (dark) / teal `#00838F` (light), coral for bad.
+- **D-006** · 2026-12-24 · DECIDED · Responsive: <600dp bottom nav + 1 column; ≥600dp NavigationRail + 2 columns; ≥1000dp 3 columns; content max width 1200. Riverpod 3 + go_router.
+- **D-009a** · 2026-12-24 · DECIDED · **Local DB = Drift (SQLite)** — typed, reactive streams for UI, SQL aggregates, works on Linux/iOS/Android. (Isar rejected: maintenance uncertain; Hive: no queries.)
+- **D-014** · 2026-12-24 · DECIDED · No vibration motor → no haptic settings; alerts are phone notifications. Sensor worn as necklace → engine must handle swing (see PLAN.md).
+- **D-015** · 2026-12-24 · DECIDED · Raw IMU samples never leave the device; cloud gets aggregates only; UI reads only local DB (see CLOUD_SYNC.md principles).
+
+- **D-007** · 2026-12-24 · DECIDED (for now) · Firmware is the company's custom firmware; **no source available**. This phase focuses on software and assumes the firmware is OK. App parses the current ASCII format (and is ready for a better one). If posture detection fails because of the firmware (AZ truncation, ~3.7 Hz, no gyro — see BLE_PROTOCOL.md), revisit with the firmware owner later.
+- **D-008** · 2026-12-24 · DECIDED · Cloud = **Supabase** (project ref `qwdrxjbtdczuaopngbvk`). URL + publishable key in gitignored `env.json`; app runs local-only without it. Supabase agent skills installed in `.claude/skills/` (`supabase`, `supabase-postgres-best-practices`) — load them before any Supabase/SQL work.
+- **D-010** · 2026-12-24 · DECIDED · Auth is required for the cloud, **first sign-in must be online**, then the app keeps working offline for the remembered user (`AuthMode.offline`). Data created offline waits in the local outbox and is pushed when a valid session is back. No guest mode (except dev local-only mode when env.json is absent).
+- **D-011** · 2026-12-24 · DECIDED · **A user may record with 2+ devices on the same day** → `daily_summaries` PK is `(user_id, day, device_id)`; day totals = sum over devices (computed client-side / in views).
+- **D-012** · 2026-12-24 · DECIDED (delegated to Claude) · Slouch/warning events are **packed into the `events` jsonb column of the daily_summaries row** (`[[start_sec_of_day, dur_s, state, peak_ddeg], …]`, capped ~500/day). Zero extra rows or requests; teachers still get a timeline. Individual `posture_events` table stays local-only.
+- **D-013** · 2026-12-24 · DECIDED · **Teachers, coaches and admins can read** data of members in the same organization (`organizations` + `memberships(role: member|coach|teacher|admin)`), enforced by RLS via `private.viewable_user_ids()`. Staff can never write/delete user data. Org/membership management is done in the Supabase dashboard for now; join-by-code + staff web dashboard later.
+- **D-016** · 2026-12-24 · DECIDED (default) · v1 login = **email + password**, sign-up confirmation and password reset by **6-digit email code** (works on Linux without deep links). Google later; Sign in with Apple postponed (needs paid Apple account).
+- **D-018** · 2026-12-24 · DECIDED · Server sets `updated_at` (trigger) so delta pulls are immune to phone clock skew; pulls use a small overlap window and idempotent local upserts.
+- **D-019** · 2026-12-24 · DECIDED · One local DB file per user (`postura_<userId>.sqlite`) so a different account on the same phone never mixes data; signing out keeps unsynced rows for that user.
+
+## Open
+- **D-017** · OPEN · Data retention & privacy/consent text (health-related data; students may be minors → check applicable local privacy law, consent before staff can view).
+- **D-020** · OPEN · How users join an organization (invite code RPC vs admin adds them) and what the staff dashboard is (Flutter web vs separate app).
