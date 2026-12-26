@@ -10,7 +10,7 @@
 
 ## Architecture
 ```
-BLE (flutter_blue_plus) ─► FrameParser (ASCII legacy | binary v1) ─► ImuSample stream (25–50 Hz)
+BLE (universal_ble, D-023) ─► FrameParser (ASCII legacy | binary v1) ─► ImuSample stream (25–50 Hz)
    ─► PostureEngine (filters, swing/motion gating, classifier, hysteresis + warning delay)
         ├─► live state  → Riverpod → Dashboard ring  (in-memory only)
         ├─► alerts      → flutter_local_notifications

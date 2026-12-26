@@ -8,15 +8,18 @@
 - [x] Widget tests: tabs, sign-in, consent, settings+orgs × phone/iPad × orientations × themes — 30 passing
 - [x] Linux window 430×900, title "Postura"
 - [x] Docs: CLAUDE.md, PLAN, DECISIONS, CLOUD_SYNC, BLE_PROTOCOL, PROGRESS
-- [ ] **User action:** install Linux build deps: `sudo apt install clang cmake ninja-build libgtk-3-dev` then `flutter run -d linux`
+- [ ] **User action:** install Linux build deps: `sudo apt install clang cmake ninja-build libgtk-3-dev` then `cd postura && flutter run -d linux`
 
 ### Phase 1 — BLE
-- [ ] Add flutter_blue_plus; scan by name prefix `SmartHealth` / NUS UUID
-- [ ] Connect, subscribe TX, reassemble ASCII lines (legacy) + binary v1 parser
-- [ ] Connection state + battery → app bar chip & Settings device card
-- [ ] Auto-reconnect, remember last device
-- [ ] Debug screen: raw values, packet rate/drops, CSV recording
-- [ ] Test both boards (ESP32-C6 not yet sniffed)
+- [x] universal_ble (D-023); scan by name prefix `SmartHealth` OR NUS UUID; Android/iOS permissions added
+- [x] Connect, subscribe TX; SensorParser: legacy ASCII (regex over stream, handles lost/merged pieces, AZ rebuilt) + binary v1 (seq gaps, battery, charging); auto-detect per packet
+- [x] Connection state → app bar CONNECTED chip & Settings SensorCard (status, Hz, format, battery, scan sheet, disconnect)
+- [x] Auto-reconnect with back-off 1–30 s, remember last device (`sensor.last_id`), pause on Bluetooth off
+- [x] Live data screen `/settings/sensor`: values, |a|, tilt, 30 s chart, rate/loss stats, raw packets, CSV recording (samples + raw)
+- [x] Tests: parser replays 3 real captures (113/164/166 readings = Python tool), controller fake-link test, live screen 4 sizes × 2 themes — 50/50 pass, analyze clean
+- [ ] **Run on Linux against the real nRF52840** (blocked: user must install Linux build deps, see Phase 0)
+- [ ] Test on iPhone (Phase 6 build route) — iOS MTU/interval may raise the rate
+- [ ] ESP32-C6 capture + test (not yet sniffed)
 
 ### Phase 2 — posture engine (firmware assumed OK for now, D-007; AZ truncation may limit accuracy)
 ### Phase 3 — Drift DB + real data in screens
@@ -49,3 +52,8 @@
 - **2026-12-24** — Chose Flutter; sniffed nRF52840 over BlueZ (found truncation bug); created project, theme, responsive shell, 4 demo screens, layout tests (8/8 pass, analyze clean); wrote plan + cloud sync proposal. Next: user installs Linux deps & answers D-007/D-008/D-010…D-013/D-016; then Phase 1 BLE.
 - **2026-12-24 (2)** — Decisions: Supabase, online-first-then-offline auth, multi-device/day, events packed in daily rows, staff (teacher/coach/admin) read access, firmware treated as company-custom/assumed OK. Installed Supabase agent skills (.claude/skills). Wrote + locally tested migration/RLS; added Supabase init, auth controller, sign-in flow, account card; 16/16 widget tests pass, analyze clean. Verified project reachable; migration not applied yet. Next: user applies SQL + email templates + installs Linux deps → Phase 1 BLE on Linux, then Phase 3 Drift + outbox.
 - **2026-12-25** — User applied migration 1 (verified). Decided D-017 (consent wording, draft) and D-020 (join code + admin invite). Wrote migration 2 (codes, invites, consent-gated staff access, RPCs) + rewrote RLS tests (pass; verified a broken expectation fails). Added privacy notice/consent screen + router gate, consent→profiles upsert, Settings org card. 30/30 tests, analyze clean. Proposed D-021 (staff dashboard inside this project, web/desktop). Next: user runs migration 2 + email templates + Linux deps; answer D-021; then Phase 1 BLE.
+- **2026-12-25 (2)** — Re-captured nRF52840 30 s (static): steady 90 ms/packet, no FIFO bursts, ~3.7 readings/s, 23-char truncation, ~12 % dropped pieces; parser strategy (regex over stream, AZ from sign + magnitude reconstruction) documented in BLE_PROTOCOL.md. Added tools/ble_capture.py. Next: motion test + connection-interval test + ESP32-C6.
+- **2026-12-25 (3)** — Motion test attempt (45 s): same 3.66 Hz pacing; found AZ can be dropped entirely (no sign) when AX/AY are negative; motion barely visible (≤0.07 g) → either not moved much or firmware smooths heavily. Repeat with 90° flip + hard shake pending.
+- **2026-12-25 (4)** — Repeat motion test: gravity moved fully to X (+0.99 g) → orientation follows; no shake spikes (max step 0.23 g, |a| ≤ 1.04 g) → firmware likely smooths output. Motion gate to use tilt-rate/variance, not |a| spikes. See BLE_PROTOCOL.md.
+- **2026-12-26** — Phase 1 BLE built: chose universal_ble over flutter_blue_plus (licence, D-023). Added `lib/features/sensor/` (parser, link seam, controller with auto-reconnect/remember, Settings card + scan sheet, live data screen with chart + CSV). Real captures copied to `test/fixtures/` as parser regression tests. 50/50 tests, analyze clean. Not yet run on hardware from the app: Linux build deps still missing. Next: user runs `sudo apt install clang cmake ninja-build libgtk-3-dev`, then `flutter run -d linux --dart-define-from-file=env.json` → Settings → Scan → Live data; then Phase 2 posture engine.
+- **2026-12-26 (2)** — Restructured repo: Flutter app moved to `postura/` (git mv, history kept); root keeps docs/, supabase/, tools/, recordings/, refimg/, blechar/, CLAUDE.md, .vscode (cwd=postura). Room for `hardwareESP32/` and `hardwarenrf/` firmware folders (user adds). Root README + .gitignore added. 50/50 tests, analyze clean from postura/.

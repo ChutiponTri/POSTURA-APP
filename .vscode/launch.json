@@ -5,6 +5,8 @@
       "name": "Postura (Linux)",
       "request": "launch",
       "type": "dart",
+      "cwd": "postura",
+      "program": "lib/main.dart",
       "deviceId": "linux",
       "args": ["--dart-define-from-file=env.json"]
     },
@@ -12,6 +14,8 @@
       "name": "Postura (device)",
       "request": "launch",
       "type": "dart",
+      "cwd": "postura",
+      "program": "lib/main.dart",
       "args": ["--dart-define-from-file=env.json"]
     }
   ]

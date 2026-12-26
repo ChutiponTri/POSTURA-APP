@@ -1,0 +1,60 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:postura/features/sensor/data/sensor_link.dart';
+
+/// In-memory [SensorLink] for widget/controller tests.
+class FakeSensorLink implements SensorLink {
+  FakeSensorLink({this.radio = RadioState.on});
+
+  RadioState radio;
+  final radioCtl = StreamController<RadioState>.broadcast();
+  final scanCtl = StreamController<FoundSensor>.broadcast();
+  final connCtl = StreamController<bool>.broadcast();
+  StreamController<Uint8List> txCtl = StreamController<Uint8List>.broadcast();
+  int connectCalls = 0;
+  int failNextConnects = 0;
+  bool scanning = false;
+
+  @override
+  Future<RadioState> radioState() async => radio;
+  @override
+  Stream<RadioState> get radioChanges => radioCtl.stream;
+  @override
+  Future<bool> turnRadioOn() async {
+    radio = RadioState.on;
+    radioCtl.add(radio);
+    return true;
+  }
+
+  @override
+  Future<void> startScan() async => scanning = true;
+  @override
+  Future<void> stopScan() async => scanning = false;
+  @override
+  Stream<FoundSensor> get scanResults => scanCtl.stream;
+
+  @override
+  Future<void> connect(String id, {Duration timeout = const Duration(seconds: 15)}) async {
+    connectCalls++;
+    if (failNextConnects > 0) {
+      failNextConnects--;
+      throw TimeoutException('fake timeout');
+    }
+  }
+
+  @override
+  Future<void> disconnect(String id) async {}
+  @override
+  Stream<bool> connectionChanges(String id) => connCtl.stream;
+  @override
+  Future<Stream<Uint8List>> openTx(String id) async => txCtl.stream;
+
+  /// Simulates the link dropping; a fresh TX stream is used on reconnect.
+  void drop() {
+    connCtl.add(false);
+    txCtl = StreamController<Uint8List>.broadcast();
+  }
+
+  void send(String ascii) => txCtl.add(Uint8List.fromList(ascii.codeUnits));
+}

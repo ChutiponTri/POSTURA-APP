@@ -3,7 +3,7 @@
 Format: ID · date · status (DECIDED / PROPOSED / OPEN) · decision · why.
 
 ## Decided
-- **D-001** · 2026-12-24 · DECIDED · **Flutter** for iOS + Android (+ Linux desktop for dev). Why: only option with BLE on Linux desktop (flutter_blue_plus) so the real sensor can be tested on Ubuntu without a phone; one codebase; Flutter already installed.
+- **D-001** · 2026-12-24 · DECIDED · **Flutter** for iOS + Android (+ Linux desktop for dev). Why: only option with BLE on Linux desktop (BLE plugin: see D-023) so the real sensor can be tested on Ubuntu without a phone; one codebase; Flutter already installed.
 - **D-002** · 2026-12-24 · DECIDED · **Main test target = Linux desktop** this phase; layout verified by widget tests at phone/iPad sizes. Android emulator not used for BLE (no real BLE passthrough).
 - **D-003** · 2026-12-24 · DECIDED · **No payments this phase.** iPhone testing via Codemagic free unsigned build + free-Apple-ID sideload, or a borrowed Mac (Xcode + free Apple ID allows `flutter run` over USB, 7-day profiles, 3 apps max).
 - **D-004** · 2026-12-24 · DECIDED · Project lives directly in `POSTURA/` (package name `postura`, org `com.postura`), platforms android, ios, linux.
@@ -25,6 +25,8 @@ Format: ID · date · status (DECIDED / PROPOSED / OPEN) · decision · why.
 
 - **D-017** · 2026-12-25 · DECIDED (draft text) · In-app **privacy notice + consent** before first use (`lib/features/consent/privacy_notice.dart`, version `2026-12-25`): what stays on phone, what uploads, who can see it, not a medical device, choices, minors need guardian agreement. Two checkboxes (agree + age/guardian). Accepted version stored locally per user and in `profiles.privacy_version/privacy_accepted_at`; bumping the version re-asks everyone. **Text is a draft — have it reviewed before release.**
 - **D-020** · 2026-12-25 · DECIDED · Join an organization **both ways**: (a) student enters the admin's 8-char join code (consent given in the join dialog), (b) admin adds an existing account by email → **pending invitation** the student must accept in the app. Staff see a student's data only while both memberships are active (`share_consent_at` set); leaving = consent withdrawn, access ends immediately. Anyone signed in can create an org (max 20) and becomes its admin. RPCs in migration `20261225090000_orgs_invites_consent.sql`.
+
+- **D-023** · 2026-12-26 · DECIDED · BLE plugin = **universal_ble** (BSD-3) instead of flutter_blue_plus. Why: flutter_blue_plus 2.x is no longer under an OSI licence (pub.dev shows `license:unknown`; commercial use may need a paid licence), conflicting with "no payments". universal_ble supports Android/iOS/Linux (BlueZ) with scan filters, MTU, notifications. Hidden behind `SensorLink` so it can be swapped.
 
 ## Proposed
 - **D-021** · 2026-12-25 · PROPOSED (awaiting user OK) · **Staff dashboard lives in this Flutter project** as a role-gated `/staff` route section (shown only to coach/teacher/admin), responsive from iPad to PC (table/master-detail layouts at ≥1000dp). PC access via Flutter **web** build (add `web` platform) and/or Linux/Windows desktop; optional separate entrypoint `lib/main_staff.dart` so the web build excludes BLE. Why: shared auth, models, theme, Supabase client and RLS; one codebase to keep correct.

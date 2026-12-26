@@ -18,15 +18,21 @@
 - UI reference: screenshots in `refimg/` (dark charcoal + cyan; coral for bad). Must support **light and dark** via FlexColorScheme.
 - Sensor is a **necklace pendant** → must handle swing; **no vibration motor** → alerts are phone-side only.
 
+## Repository layout (since 2026-12-26)
+- `postura/` – **the Flutter app** (all `lib/…`, `test/…`, `android|ios|linux/`, `pubspec.yaml`, `env.json` paths below are relative to it). Run every `flutter` command from `postura/`.
+- `hardwareESP32/`, `hardwarenrf/` – pendant firmware, added by the user (company custom; see D-007). Don't modify without being asked.
+- Root: `docs/`, `supabase/`, `tools/`, `recordings/` (gitignored), `refimg/`, `blechar/`, `.claude/skills/`, `.vscode/launch.json` (cwd = postura).
+
 ## Stack
 Flutter 3.38 / Dart 3.10 · flutter_riverpod 3 · go_router (StatefulShellRoute) · flex_color_scheme 8 · shared_preferences.
 supabase_flutter 2.18 (cloud + auth, publishableKey).
-Planned: flutter_blue_plus (BLE, works on Linux), drift (local SQLite), flutter_local_notifications.
+universal_ble 3.5 (BLE, BSD-3, works on Linux/BlueZ — **not** flutter_blue_plus, see D-023) · path_provider.
+Planned: drift (local SQLite), flutter_local_notifications.
 
 **Supabase work:** load the project skills `supabase` and `supabase-postgres-best-practices` (in `.claude/skills/`) first.
 Schema lives in `supabase/migrations/`; test any change with `tools/test_migration.py` (throwaway Postgres + RLS tests in `supabase/tests/`).
 
-## Layout of lib/
+## Layout of postura/lib/
 - `main.dart` – bootstrap, ProviderScope, MaterialApp.router
 - `router.dart` – go_router, 4 tab branches
 - `shell/app_shell.dart` – responsive nav: <600dp bottom NavigationBar, ≥600dp NavigationRail (extended ≥1100dp)
@@ -38,17 +44,20 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - `features/consent/` – privacy notice text + version, ConsentController (local + profiles upsert), ConsentScreen
 - `features/orgs/` – OrgRepository (RPCs, cached memberships), OrgCard in Settings
 - Router gate order: sign-in → consent → app (`router.dart`)
-- `features/{dashboard,trends,coach,settings}/` – screens (currently demo data)
+- `features/sensor/` – `data/` (ImuSample, SensorParser for legacy ASCII + binary v1, SensorLink seam over universal_ble), SensorController (scan/connect/auto-reconnect/remember device, 10 Hz UI state, 30 s history), SensorCard + scan sheet (Settings), SensorDebugScreen `/settings/sensor` (live values, chart, raw packets, CSV), CsvRecorder
+- `features/{dashboard,trends,coach,settings}/` – screens (dashboard/trends/coach still demo data)
 
 ## Commands
-- `flutter run -d linux --dart-define-from-file=env.json` (omit the flag for local-only mode) · `flutter test` (renders all tabs at iPhone/iPad × portrait/landscape × light/dark) · `flutter analyze`
-- Python tools: `python3 -m venv .venv && .venv/bin/pip install bleak pgserver`
+- (in `postura/`) `flutter run -d linux --dart-define-from-file=env.json` (omit the flag for local-only mode) · `flutter test` (renders all tabs at iPhone/iPad × portrait/landscape × light/dark) · `flutter analyze`
+- Python tools (from the repo root): `python3 -m venv .venv && .venv/bin/pip install bleak pgserver`
   - BLE sniff: `.venv/bin/python -I tools/ble_sniff.py 8`
   - Migration + RLS test: `.venv/bin/python -I tools/test_migration.py`
 
 ## Rules
 - Use `context.postureColors` / `Theme.of(context).colorScheme` — never hard-code colours in widgets.
 - Every screen must pass `flutter test` at all 4 sizes in both themes (no overflow).
+- Tests that render the app/Settings must override `sensorLinkProvider` with `test/support/fake_sensor_link.dart` (no real BLE in tests). Controller logic tests use plain `test()` (fake-async `testWidgets` can stall on await chains); shrink `SensorController.retryDelay`.
+- Parser changes: keep `test/sensor_parser_test.dart` green — it replays the real captures in `test/fixtures/`.
 - Any DB change = new file in `supabase/migrations/` + extend `supabase/tests/rls_test.sql` + run `tools/test_migration.py`. Record in CLOUD_SYNC.md which migrations are applied to the live project.
 - Raw IMU samples never go to the cloud (see CLOUD_SYNC.md). UI reads from the local DB only.
 - Secrets (Supabase URL/anon key) via `--dart-define-from-file=env.json` (gitignored); never commit service keys.
