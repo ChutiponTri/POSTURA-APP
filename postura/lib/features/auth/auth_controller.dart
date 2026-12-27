@@ -47,8 +47,13 @@ class AuthState {
 
 /// User-facing auth failure.
 class AuthFailure implements Exception {
-  const AuthFailure(this.message);
+  const AuthFailure(this.message, {this.code});
   final String message;
+
+  /// Supabase error code, e.g. `email_not_confirmed`, `over_email_send_rate_limit`.
+  final String? code;
+  bool get emailNotConfirmed =>
+      code == 'email_not_confirmed' || message.toLowerCase().contains('not confirmed');
   @override
   String toString() => message;
 }
@@ -134,7 +139,14 @@ class AuthController extends Notifier<AuthState> {
             : SignUpResult.signedIn;
       });
 
-  /// 6-digit code from the "Confirm signup" email (template must include {{ .Token }}).
+  /// Re-sends the "Confirm signup" email (built-in mailer is rate-limited).
+  Future<void> resendConfirmation(String email) => _guard(() async {
+        await _auth.resend(type: OtpType.signup, email: email.trim());
+      });
+
+  /// 6-digit code from the "Confirm signup" email. Only works once custom SMTP
+  /// is set up and the template includes {{ .Token }}; until then the email has
+  /// a link only — clicking it confirms the account, then [signIn] works.
   Future<void> verifySignUpCode(String email, String code) => _guard(() async {
         await _auth.verifyOTP(
             type: OtpType.email, email: email.trim(), token: code.trim());
@@ -171,11 +183,21 @@ class AuthController extends Notifier<AuthState> {
     } on SocketException {
       throw const AuthFailure(_offlineMsg);
     } on AuthException catch (e) {
-      throw AuthFailure(e.message);
+      throw AuthFailure(_friendly(e), code: e.code);
     } on TimeoutException {
       throw const AuthFailure(_offlineMsg);
     }
   }
+
+  static String _friendly(AuthException e) => switch (e.code) {
+        'email_not_confirmed' =>
+          'Email not confirmed yet. Open the email from Supabase and click “Confirm email address” first.',
+        'over_email_send_rate_limit' =>
+          'Too many emails sent. Wait a few minutes and try again.',
+        'invalid_credentials' => 'Wrong email or password.',
+        'user_already_exists' => 'An account with this email already exists. Sign in instead.',
+        _ => e.message,
+      };
 
   static const _offlineMsg =
       'No internet connection. Signing in needs to be online the first time.';

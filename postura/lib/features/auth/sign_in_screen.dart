@@ -49,15 +49,25 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     try {
       switch (_step) {
         case _Step.signIn:
-          await auth.signIn(_email.text, _password.text);
+          try {
+            await auth.signIn(_email.text, _password.text);
+          } on AuthFailure catch (e) {
+            if (!e.emailNotConfirmed) rethrow;
+            _goto(_Step.verifySignUp, info: _confirmInfo());
+            setState(() => _error = e.message);
+          }
         case _Step.signUp:
           final r = await auth.signUp(_email.text, _password.text);
           if (r == SignUpResult.needsConfirmation) {
-            _goto(_Step.verifySignUp,
-                info: 'We sent a 6-digit code to ${_email.text.trim()}.');
+            _goto(_Step.verifySignUp, info: _confirmInfo());
           }
         case _Step.verifySignUp:
-          await auth.verifySignUpCode(_email.text, _code.text);
+          // Code typed → verify it; otherwise the link was clicked → sign in.
+          if (_code.text.trim().isNotEmpty) {
+            await auth.verifySignUpCode(_email.text, _code.text);
+          } else {
+            await auth.signIn(_email.text, _password.text);
+          }
         case _Step.forgot:
           await auth.sendPasswordReset(_email.text);
           _goto(_Step.resetWithCode,
@@ -65,6 +75,26 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         case _Step.resetWithCode:
           await auth.resetPassword(_email.text, _code.text, _password.text);
       }
+    } on AuthFailure catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _confirmInfo() =>
+      'We sent a confirmation email to ${_email.text.trim()}. Click '
+      '“Confirm email address” in it (the page that opens may not load — that is '
+      'fine), then come back and tap Continue.';
+
+  Future<void> _resend() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(authControllerProvider.notifier).resendConfirmation(_email.text);
+      setState(() => _info = 'Sent again. ${_confirmInfo()}');
     } on AuthFailure catch (e) {
       setState(() => _error = e.message);
     } finally {
@@ -80,12 +110,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final (title, action) = switch (_step) {
       _Step.signIn => ('Welcome back', 'Sign in'),
       _Step.signUp => ('Create account', 'Sign up'),
-      _Step.verifySignUp => ('Confirm your email', 'Verify'),
+      _Step.verifySignUp => ('Confirm your email', 'Continue'),
       _Step.forgot => ('Reset password', 'Send code'),
       _Step.resetWithCode => ('Choose a new password', 'Update password'),
     };
+    // verifySignUp keeps the password so "Continue" can sign in after the link.
     final needsPassword = _step == _Step.signIn ||
         _step == _Step.signUp ||
+        _step == _Step.verifySignUp ||
         _step == _Step.resetWithCode;
     final needsCode =
         _step == _Step.verifySignUp || _step == _Step.resetWithCode;
@@ -145,14 +177,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                 controller: _code,
                                 keyboardType: TextInputType.number,
                                 autofillHints: const [AutofillHints.oneTimeCode],
-                                decoration: const InputDecoration(
-                                  labelText: 'Code from email',
-                                  prefixIcon: Icon(Icons.pin_outlined),
+                                decoration: InputDecoration(
+                                  labelText: _step == _Step.verifySignUp
+                                      ? 'Code from email (only if it has one)'
+                                      : 'Code from email',
+                                  prefixIcon: const Icon(Icons.pin_outlined),
                                 ),
-                                validator: (v) =>
-                                    (v == null || v.trim().length < 6)
-                                        ? 'Enter the code'
-                                        : null,
+                                validator: (v) {
+                                  final t = v?.trim() ?? '';
+                                  if (_step == _Step.verifySignUp && t.isEmpty) return null;
+                                  return t.length < 6 ? 'Enter the code' : null;
+                                },
                               ),
                             ],
                             if (needsPassword) ...[
@@ -235,6 +270,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             TextButton(
                 onPressed: () => _goto(_Step.forgot),
                 child: const Text('Forgot password?')),
+          ],
+        _Step.verifySignUp => [
+            TextButton(
+                onPressed: _busy ? null : _resend,
+                child: const Text('Resend email')),
+            TextButton(
+                onPressed: () => _goto(_Step.signIn),
+                child: const Text('Back to sign in')),
           ],
         _ => [
             TextButton(

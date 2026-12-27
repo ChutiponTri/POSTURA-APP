@@ -73,10 +73,12 @@ App: one `my_memberships` call when Settings opens or after a change; result cac
    (Later: install Supabase CLI, `supabase link`, `supabase db push` — or connect the Supabase MCP server so Claude can apply/verify.)
 2. **Email templates** (Auth → Email Templates): add `{{ .Token }}` to **Confirm signup** and **Reset password** so the app's 6-digit-code flows work (no deep links needed on Linux).
    Dev shortcut: Auth → Providers → Email → turn off "Confirm email".
-   - **Templates are locked (read-only) until Custom SMTP is enabled** (Supabase policy since 2024-09). Verified by user 2026-12-25. → For now: turn off "Confirm email". Before real users: add free SMTP (e.g. Brevo free tier), then edit templates.
+   - **Templates are locked (read-only) until Custom SMTP is enabled** (Supabase policy since 2024-09). Verified by user 2026-12-25.
+   - **Chosen (D-024): Resend SMTP on own domain.** Resend → Domains → add subdomain (e.g. `mail.<domain>`) → add its SPF TXT, DKIM TXT (`resend._domainkey…`), MX records (+ optional `_dmarc` TXT `v=DMARC1; p=none;`) → Verified. Then either Resend → Settings → Integrations → Supabase (auto-fills), or Supabase → Authentication → Emails → SMTP Settings: host `smtp.resend.com`, port `465`, user `resend`, password = Resend API key (`re_…`, sending access), sender `noreply@mail.<domain>`, name `Postura`. Keep "Confirm email" ON. Status: **in progress (user setting up)**.
+   - Templates (Authentication → Emails → Templates): **Confirm signup** and **Reset password** must contain `{{ .Token }}` (6-digit code; app uses `verifyOTP` types `email` / `recovery`). Link (`{{ .ConfirmationURL }}`) not needed. Email OTP length 6, expiry 3600 s.
    - Path: Dashboard → Authentication → Emails → Templates → "Confirm signup" / "Reset Password" → put `{{ .Token }}` in the body → Save.
    - Code length = Authentication → Sign In / Providers → Email → "Email OTP Length" (app accepts ≥6).
-   - Built-in mailer (free) is rate-limited and only delivers to the project's team-member addresses → for other testers add free custom SMTP (Authentication → Emails → SMTP Settings, e.g. Resend/Brevo free tier) or turn off "Confirm email".
+   - Built-in mailer (free) is rate-limited and only delivers to the project's team-member addresses → solved by custom SMTP above. Resend free ≈ 100/day · 3,000/month; Supabase "Emails sent" rate limit adjustable under Authentication → Rate Limits. Debug delivery in Resend → Emails and Supabase → Logs → Auth.
 3. **Free-tier pause**: project pauses after 7 days without activity — open the dashboard or use the app weekly.
 4. Organizations are managed in the app: Settings → Class / Organization → Create (you become admin and get a join code). Admin-add by email: `select admin_invite_member('<org_id>', 'student@example.com', 'member');` until the staff dashboard exists.
 

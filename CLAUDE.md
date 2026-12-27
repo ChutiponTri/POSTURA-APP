@@ -40,7 +40,7 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - `core/layout/breakpoints.dart` – WindowSize classes, `columnsFor()`
 - `core/widgets/` – RingGauge, PageBody (max width 1200), ResponsiveGrid, AppCard, Caption
 - `core/config/env.dart` – SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY from dart-define (absent → local-only mode)
-- `features/auth/` – AuthController (online/offline/signedOut/localOnly), SignInScreen (code-based confirm/reset)
+- `features/auth/` – AuthController (online/offline/signedOut/localOnly), SignInScreen (sign-up confirm = click email link then Continue, or code once custom SMTP; reset via code)
 - `features/consent/` – privacy notice text + version, ConsentController (local + profiles upsert), ConsentScreen
 - `features/orgs/` – OrgRepository (RPCs, cached memberships), OrgCard in Settings
 - Router gate order: sign-in → consent → app (`router.dart`)
