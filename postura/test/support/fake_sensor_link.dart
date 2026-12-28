@@ -50,6 +50,32 @@ class FakeSensorLink implements SensorLink {
   @override
   Future<Stream<Uint8List>> openTx(String id) async => txCtl.stream;
 
+  /// Everything the app wrote to RX, as text; [onCommand] can answer like the firmware.
+  final written = StringBuffer();
+  final commands = <String>[];
+  String Function(String command)? onCommand;
+
+  @override
+  Future<void> write(String id, Uint8List data) async {
+    written.write(String.fromCharCodes(data));
+    var text = written.toString();
+    int nl;
+    while ((nl = text.indexOf('\n')) >= 0) {
+      final cmd = text.substring(0, nl);
+      text = text.substring(nl + 1);
+      commands.add(cmd);
+      final answer = onCommand?.call(cmd);
+      if (answer != null && answer.isNotEmpty) {
+        scheduleMicrotask(() => send(answer.endsWith('\n') ? answer : '$answer\n'));
+      }
+    }
+    written
+      ..clear()
+      ..write(text);
+  }
+
+  void sendBytes(List<int> bytes) => txCtl.add(Uint8List.fromList(bytes));
+
   /// Simulates the link dropping; a fresh TX stream is used on reconnect.
   void drop() {
     connCtl.add(false);

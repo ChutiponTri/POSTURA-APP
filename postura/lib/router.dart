@@ -9,6 +9,7 @@ import 'features/consent/consent_screen.dart';
 import 'features/coach/coach_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/sensor/sensor_debug_screen.dart';
+import 'features/settings/alert_settings_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/trends/trends_screen.dart';
 import 'shell/app_shell.dart';
@@ -54,6 +55,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                 GoRoute(
                     path: 'sensor',
                     builder: (context, state) => const SensorDebugScreen()),
+                GoRoute(
+                    path: 'alerts',
+                    builder: (context, state) => const AlertSettingsScreen()),
               ],
             ),
           ]),

@@ -40,6 +40,9 @@ abstract class SensorLink {
 
   /// Discovers NUS, subscribes to TX and returns its notifications.
   Future<Stream<Uint8List>> openTx(String id);
+
+  /// Writes to NUS RX (phone → pendant). Callers keep each write ≤ 20 bytes (MTU 23).
+  Future<void> write(String id, Uint8List data);
 }
 
 final sensorLinkProvider = Provider<SensorLink>((ref) => UniversalBleLink());
@@ -104,4 +107,8 @@ class UniversalBleLink implements SensorLink {
     await UniversalBle.subscribeNotifications(id, Nus.service, Nus.tx);
     return stream;
   }
+
+  @override
+  Future<void> write(String id, Uint8List data) =>
+      UniversalBle.write(id, Nus.service, Nus.rx, data, withoutResponse: false);
 }

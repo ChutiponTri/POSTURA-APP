@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/theme/theme_mode_provider.dart';
 import '../../core/widgets/page_body.dart';
 import '../auth/auth_controller.dart';
 import '../orgs/org_card.dart';
+import '../sensor/data/pendant_protocol.dart';
 import '../sensor/sensor_card.dart';
+import '../sensor/sensor_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -15,15 +18,23 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  // TODO(phase 2): move to a settings provider persisted in local DB.
-  static const _delays = [3, 5, 10];
-  int _delayIndex = 1;
+  bool _calibrating = false;
+
+  Future<void> _calibrate() async {
+    setState(() => _calibrating = true);
+    final err = await ref.read(sensorControllerProvider.notifier).calibrate();
+    if (!mounted) return;
+    setState(() => _calibrating = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err ?? 'Neutral posture saved on the pendant')));
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final themeMode = ref.watch(themeModeProvider);
+    final sensor = ref.watch(sensorControllerProvider);
 
     const deviceCard = SensorCard();
 
@@ -32,37 +43,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
-      onPressed: null, // TODO(phase 2): enable when streaming → posture engine calibration
+      onPressed: sensor.configurable && !_calibrating ? _calibrate : null,
       child: Column(children: [
         Text('Calibrate Neutral Posture',
-            style: text.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700, color: scheme.onPrimary)),
-        const SizedBox(height: 4),
-        Text('Sit straight and tap to set your neutral position',
             textAlign: TextAlign.center,
-            style: text.bodyMedium?.copyWith(color: scheme.onPrimary)),
+            style: TextStyle(fontSize: text.titleLarge?.fontSize, fontWeight: FontWeight.w700)), // colour from button
+        const SizedBox(height: 4),
+        Text(
+            sensor.configurable
+                ? 'Sit straight, hold still and tap to set your neutral position'
+                : 'Connect the pendant to calibrate',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: text.bodyMedium?.fontSize)),
       ]),
     );
+
+    final cfg = sensor.pendantCfg;
+    final preset = cfg == null ? null : PendantCfg.presetOf(cfg);
+    String summary() {
+      if (cfg == null) return 'Connect the pendant to view and change alert settings';
+      if (cfg['en'] == 0) return 'Vibration alerts off';
+      final rep = cfg['repeat'] == 0 ? 'once' : 'every ${cfg['repeat']} s (max ${cfg['maxrep']})';
+      return 'Slouch > ${cfg['slouch']}° for ${cfg['grace']} s → buzz, then $rep';
+    }
 
     final alerts = AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Icon(Icons.timer_outlined, color: scheme.primary),
+            Icon(Icons.vibration, color: scheme.primary),
             const SizedBox(width: 12),
-            Expanded(child: Text('Warning Delay', style: text.titleMedium)),
-            Chip(label: Text('${_delays[_delayIndex]} sec')),
+            Expanded(child: Text('Posture alerts', style: text.titleMedium)),
+            if (cfg != null) Chip(label: Text(preset ?? 'Custom')),
           ]),
-          Slider(
-            value: _delayIndex.toDouble(),
-            max: (_delays.length - 1).toDouble(),
-            divisions: _delays.length - 1,
-            onChanged: (v) => setState(() => _delayIndex = v.round()),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [for (final d in _delays) Text('$d sec')],
+          const SizedBox(height: 8),
+          Text(summary(), style: text.bodyMedium),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.tune),
+            label: const Text('Adjust thresholds & vibration'),
+            onPressed: () => context.go('/settings/alerts'),
           ),
         ],
       ),

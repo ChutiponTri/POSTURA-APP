@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import 'data/imu_sample.dart';
 import 'data/packet_parser.dart';
+import 'data/pendant_protocol.dart';
 import 'data/sensor_link.dart';
 
 enum SensorStatus { radioOff, idle, scanning, connecting, streaming, reconnecting }
@@ -26,6 +27,11 @@ class SensorState {
     this.format = SensorFormat.unknown,
     this.battery,
     this.error,
+    this.posture,
+    this.firmware,
+    this.pendantCfg,
+    this.calibrated,
+    this.lastEvent,
   });
 
   final SensorStatus status;
@@ -43,7 +49,23 @@ class SensorState {
   final int? battery;
   final String? error;
 
+  /// Pendant-side posture (firmware ≥ 0.3.0), null on older firmware.
+  final PostureFrame? posture;
+
+  /// Firmware version from `INFO?`; null = not asked yet / firmware without commands.
+  final String? firmware;
+
+  /// Alert parameters read from the pendant (`CFG?`).
+  final Map<String, int>? pendantCfg;
+
+  /// Neutral stored on the pendant (`INFO? cal=`), null = unknown.
+  final bool? calibrated;
+  final PendantEvent? lastEvent;
+
   bool get streaming => status == SensorStatus.streaming;
+
+  /// The pendant understands commands (CFG, CAL, BUZZ…).
+  bool get configurable => streaming && pendantCfg != null;
 
   SensorState copyWith({
     SensorStatus? status,
@@ -58,6 +80,11 @@ class SensorState {
     SensorFormat? format,
     int? battery,
     String? error,
+    PostureFrame? posture,
+    String? firmware,
+    Map<String, int>? pendantCfg,
+    bool? calibrated,
+    PendantEvent? lastEvent,
     bool clearError = false,
     bool clearDevice = false,
     bool clearLive = false,
@@ -75,6 +102,11 @@ class SensorState {
         format: clearLive ? SensorFormat.unknown : format ?? this.format,
         battery: clearLive ? null : battery ?? this.battery,
         error: clearError ? null : error ?? this.error,
+        posture: clearLive ? null : posture ?? this.posture,
+        firmware: clearLive ? null : firmware ?? this.firmware,
+        pendantCfg: clearLive ? null : pendantCfg ?? this.pendantCfg,
+        calibrated: clearLive ? null : calibrated ?? this.calibrated,
+        lastEvent: clearLive ? null : lastEvent ?? this.lastEvent,
       );
 }
 
@@ -90,12 +122,22 @@ class SensorController extends Notifier<SensorState> {
   @visibleForTesting
   static Duration Function(int seconds) retryDelay = (s) => Duration(seconds: s);
 
+  /// How long to wait for a command reply; tests shrink it.
+  @visibleForTesting
+  static Duration commandTimeout = const Duration(seconds: 3);
+
   late SensorLink _link;
   final SensorParser parser = SensorParser();
   final Stopwatch _clock = Stopwatch()..start();
   final ListQueue<ImuSample> _history = ListQueue();
   final _samples = StreamController<ImuSample>.broadcast();
   final _raw = StreamController<(int, Uint8List)>.broadcast();
+  final _replies = StreamController<String>.broadcast();
+  final _events = StreamController<PendantEvent>.broadcast();
+  final ReplyAssembler _assembler = ReplyAssembler();
+  Future<void> _cmdChain = Future.value();
+  final Set<void Function([Object?])> _pending = {};
+  PostureFrame? _posture;
 
   StreamSubscription<FoundSensor>? _scanSub;
   StreamSubscription<Uint8List>? _txSub;
@@ -114,6 +156,12 @@ class SensorController extends Notifier<SensorState> {
   /// Raw notifications (monotonic µs, bytes) for CSV/debug.
   Stream<(int, Uint8List)> get rawPackets => _raw.stream;
   int get nowMicros => _clock.elapsedMicroseconds;
+
+  /// ASCII reply lines from the pendant ("OK …", "CFG …").
+  Stream<String> get replies => _replies.stream;
+
+  /// Pendant events (buzz, episode end, dismissed) as they arrive.
+  Stream<PendantEvent> get events => _events.stream;
 
   @override
   SensorState build() {
@@ -217,6 +265,8 @@ class SensorController extends Notifier<SensorState> {
       parser
         ..reset()
         ..battery = null;
+      _assembler.reset();
+      _posture = null;
       _history.clear();
       _connSub = _link.connectionChanges(id).listen((up) {
         if (!up) _onLinkLost();
@@ -228,6 +278,7 @@ class SensorController extends Notifier<SensorState> {
       await prefs.setString(_kId, id);
       if (state.deviceName != null) await prefs.setString(_kName, state.deviceName!);
       _set(state.copyWith(status: SensorStatus.streaming, clearLive: true));
+      unawaited(_handshake(attempt));
     } catch (e) {
       if (attempt != _attempt) return;
       _teardownLink();
@@ -279,6 +330,7 @@ class SensorController extends Notifier<SensorState> {
   }
 
   void _teardownLink() {
+    _failPending();
     _txSub?.cancel();
     _connSub?.cancel();
     _uiTimer?.cancel();
@@ -286,10 +338,153 @@ class SensorController extends Notifier<SensorState> {
     _connSub = null;
   }
 
+  // ---------------- pendant commands ----------------
+  /// Sends one ASCII command and collects reply lines until [until] matches (default: a line
+  /// starting with OK/ERR). Commands are serialized. Throws [TimeoutException] when the pendant
+  /// doesn't answer (e.g. old firmware without commands).
+  Future<List<String>> command(String line, {bool Function(String reply)? until}) {
+    final done = Completer<List<String>>();
+    final prev = _cmdChain;
+    _cmdChain = done.future.then((_) {}, onError: (_) {});
+    prev.whenComplete(() async {
+      final id = state.deviceId;
+      if (!state.streaming || id == null) {
+        done.completeError(StateError('Pendant not connected'));
+        return;
+      }
+      final isEnd = until ?? (String r) => r.startsWith('OK') || r.startsWith('ERR');
+      final lines = <String>[];
+      StreamSubscription<String>? sub;
+      Timer? timer;
+      void finish([Object? error]) {
+        sub?.cancel();
+        timer?.cancel();
+        _pending.remove(finish);
+        if (done.isCompleted) return;
+        error == null ? done.complete(lines) : done.completeError(error);
+      }
+
+      _pending.add(finish);
+      sub = _replies.stream.listen((r) {
+        lines.add(r);
+        if (isEnd(r)) finish();
+      });
+      timer = Timer(commandTimeout, () => finish(TimeoutException('No reply to $line')));
+      try {
+        final bytes = Uint8List.fromList('$line\n'.codeUnits);
+        for (var i = 0; i < bytes.length; i += 20) {
+          await _link.write(id, Uint8List.sublistView(bytes, i, (i + 20).clamp(0, bytes.length)));
+        }
+      } catch (e) {
+        finish(StateError('Write failed: $e'));
+      }
+    });
+    return done.future;
+  }
+
+  /// Fails every command still waiting for a reply (link lost / disposed).
+  void _failPending() {
+    for (final f in [..._pending]) {
+      f(StateError('Pendant disconnected'));
+    }
+  }
+
+  /// After connecting: set the clock, read firmware + config. Old firmware just doesn't answer.
+  Future<void> _handshake(int attempt) async {
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await command('TIME $now');
+      await refreshPendant();
+    } catch (_) {
+      // legacy firmware (no commands): keep streaming, settings stay read-only
+    }
+  }
+
+  /// Re-reads INFO? and CFG? into the state.
+  Future<void> refreshPendant() async {
+    final info = await command('INFO?', until: (r) => r.startsWith('INFO ') || r.startsWith('ERR'));
+    final kv = parseKeyValues(info.last);
+    final cfgLines = await command('CFG?', until: (r) => r == 'OK CFG?' || r.startsWith('ERR'));
+    final cfg = <String, int>{};
+    for (final l in cfgLines.where((l) => l.startsWith('CFG '))) {
+      cfg.addAll(PendantCfg.parseLine(l));
+    }
+    _set(state.copyWith(firmware: kv['fw'], calibrated: kv['cal'] == '1', pendantCfg: cfg));
+  }
+
+  /// Writes changed alert parameters; returns an error text or null. warn+slouch are always sent
+  /// together so the pendant's warn<slouch check sees the new pair.
+  Future<String?> applyConfig(Map<String, int> values) async {
+    final current = state.pendantCfg ?? const {};
+    final merged = {...current, ...values};
+    final err = PendantCfg.validate(merged);
+    if (err != null) return err;
+    final changed = <String, int>{
+      for (final e in values.entries)
+        if (current[e.key] != e.value) e.key: e.value,
+    };
+    if (changed.containsKey('warn') || changed.containsKey('slouch')) {
+      changed['warn'] = merged['warn']!;
+      changed['slouch'] = merged['slouch']!;
+    }
+    if (changed.isEmpty) return null;
+    try {
+      for (final c in PendantCfg.commands(changed)) {
+        final r = (await command(c)).last;
+        if (r.startsWith('ERR')) return r.substring(4);
+      }
+      _set(state.copyWith(pendantCfg: merged));
+      return null;
+    } catch (e) {
+      return e is TimeoutException ? 'Pendant did not answer' : '$e';
+    }
+  }
+
+  Future<String?> resetConfig() => _simple('CFG RESET', thenRefresh: true);
+
+  /// CAL (neutral) or CAL FWD (lean forward, enables signed pitch + side lean).
+  Future<String?> calibrate({bool forward = false}) async {
+    final err = await _simple(forward ? 'CAL FWD' : 'CAL');
+    if (err == null && !forward) _set(state.copyWith(calibrated: true));
+    return err;
+  }
+
+  Future<String?> testBuzz() => _simple('BUZZ');
+  Future<String?> dismissAlert() => _simple('ACK');
+  Future<String?> snooze(int minutes) => _simple('SNOOZE $minutes');
+
+  Future<String?> _simple(String cmd, {bool thenRefresh = false}) async {
+    try {
+      final r = (await command(cmd)).last;
+      if (r.startsWith('ERR')) return r.substring(4);
+      if (thenRefresh) await refreshPendant();
+      return null;
+    } catch (e) {
+      return e is TimeoutException ? 'Pendant did not answer' : '$e';
+    }
+  }
+
   // ---------------- data ----------------
   void _onPacket(Uint8List data) {
     final t = nowMicros;
     _raw.add((t, data));
+    if (PostureFrame.matches(data)) {
+      _posture = PostureFrame.parse(data);
+      _dirty = true;
+      return;
+    }
+    if (PendantEvent.matches(data)) {
+      final ev = PendantEvent.parse(data);
+      _events.add(ev);
+      _set(state.copyWith(lastEvent: ev));
+      return;
+    }
+    final isRaw = data.length == 16 && (data[15] & 0x80) != 0;
+    if (!isRaw) {
+      for (final line in _assembler.feed(data)) {
+        _replies.add(line);
+      }
+    }
     for (final s in parser.feed(data, t)) {
       _history.addLast(s);
       _samples.add(s);
@@ -316,7 +511,8 @@ class SensorController extends Notifier<SensorState> {
       lossRatio: parser.stats.lossRatio,
       packets: parser.stats.packets,
       format: parser.format,
-      battery: parser.battery,
+      battery: _posture?.battery ?? parser.battery,
+      posture: _posture,
     ));
   }
 
@@ -338,6 +534,8 @@ class SensorController extends Notifier<SensorState> {
     _teardownLink();
     _samples.close();
     _raw.close();
+    _replies.close();
+    _events.close();
   }
 }
 
