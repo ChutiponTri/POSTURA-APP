@@ -7,13 +7,12 @@
 // The motor must go through a transistor/driver (a coin motor draws 60-100 mA; a GPIO gives ~15 mA max).
 // Strength = software PWM, 10 ms period (100 Hz) — motor inertia smooths it.
 
-typedef struct { uint16_t ms; uint8_t repeat; uint8_t duty; } VibCmd;
+typedef struct { uint16_t ms; uint16_t offMs; uint8_t repeat; uint8_t duty; } VibCmd;
 static QueueHandle_t vibQueue;
 static volatile int8_t vibPin = -1;
 static volatile bool busy = false;
 
 #define PERIOD_MS 10
-#define GAP_MS 200      // pause between repeats
 #define MAX_ON_MS 2000  // hard cap per pulse
 
 bool vibeBusy(void) { return busy; }
@@ -44,9 +43,9 @@ void vibeSetPin(int8_t pin) {
   pinOff(pin);
 }
 
-bool vibrate(uint16_t ms, uint8_t repeat, uint8_t duty) {
+bool vibrate(uint16_t ms, uint8_t repeat, uint8_t duty, uint16_t offMs) {
   if (!vibQueue) return false;
-  VibCmd c = {ms, repeat, duty};
+  VibCmd c = {ms, offMs, repeat, duty};
   if (ms == 0) {  // stop: replace whatever is queued
     xQueueOverwrite(vibQueue, &c);
     return true;
@@ -94,7 +93,7 @@ void vibe_task(void *pvParam) {
     busy = true;
     for (uint8_t r = 0; r < c.repeat; r++) {
       if (pulse(pin, c.ms, c.duty)) break;
-      if (r + 1 < c.repeat && waitOrAbort(GAP_MS)) break;
+      if (r + 1 < c.repeat && waitOrAbort(c.offMs)) break;
     }
     pinOff(pin);
     busy = false;

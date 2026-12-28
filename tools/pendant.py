@@ -6,13 +6,32 @@
   .venv/bin/python -I tools/pendant.py "VIBPIN 3" "VIB 300 2"
 
 Options: --name PREFIX (default SmartHealth-XIAO), --secs N (stream time after commands).
-Commands: see docs/BLE_PROTOCOL.md ("Commands").
+Commands: see docs/BLE_PROTOCOL.md ("Commands"); posture/alert parameters: docs/POSTURE_ALERTS.md.
+  .venv/bin/python -I tools/pendant.py CAL "CFG slouch=15 grace=5" --secs 30   # then slouch and watch EVENTs
 """
 import argparse, asyncio, struct, time
 from bleak import BleakScanner, BleakClient
 
 RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"  # phone -> pendant
 TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"  # pendant -> phone (notify)
+
+
+STATES = ["NOCAL", "GOOD", "WARN", "SLOUCH", "MOVING"]
+EVENTS = {1: "ALERT", 2: "END", 3: "ACK", 4: "SNOOZE"}
+
+
+def decode_posture(d: bytes):  # 14 B, d[0] == 0x81
+    _, seq, pitch, roll, tilt, st, grace, bat, flags, alerts = struct.unpack("<BHhhHBBBBB", d)
+    return dict(seq=seq, pitch=pitch / 10, roll=roll / 10, tilt=tilt / 10,
+                state=STATES[st] if st < 5 else st, grace=None if grace == 255 else grace,
+                bat=None if bat == 255 else bat, flags=flags, alerts=alerts)
+
+
+def decode_event(d: bytes):  # 18 B, d[0] == 0x82
+    _, eid, t, kind, n, dur, peak, flags, react, bat, st = struct.unpack("<BHIBBHhBHBB", d)
+    return dict(id=eid, t=t, kind=EVENTS.get(kind, kind), n=n, dur_s=dur, peak=peak / 10,
+                synced=bool(flags & 1), dismissed=bool(flags & 2),
+                reaction_s=None if react == 0xFFFF else react)
 
 
 def decode_v1(d: bytes):
@@ -39,11 +58,18 @@ async def main():
     print(f"connecting {dev.name} {dev.address}")
 
     n, last_seq, lost, first_t, last = 0, None, 0, None, None
+    nonlocal_posture = [None]
     text = bytearray()
 
     def on_tx(_, data: bytearray):
         nonlocal n, last_seq, lost, first_t, last, text
         d = bytes(data)
+        if len(d) == 14 and d[0] == 0x81:
+            nonlocal_posture[0] = decode_posture(d)
+            return
+        if len(d) == 18 and d[0] == 0x82:
+            print("  EVENT", decode_event(d))
+            return
         if len(d) == 16 and d[15] & 0x80:
             s = decode_v1(d)
             if last_seq is not None:
@@ -76,6 +102,10 @@ async def main():
                 print(f"  seq={seq:5d} a=({ax:+.3f},{ay:+.3f},{az:+.3f}) g "
                       f"gyro=({gx:+6.1f},{gy:+6.1f},{gz:+6.1f}) dps bat={bat if bat != 255 else '?'} "
                       f"chg={fl & 1}")
+            if nonlocal_posture[0]:
+                p = nonlocal_posture[0]
+                print(f"  posture {p['state']:6} pitch={p['pitch']:+5.1f} roll={p['roll']:+5.1f} "
+                      f"tilt={p['tilt']:4.1f} grace={p['grace']} alerts={p['alerts']} flags={p['flags']:#04x}")
         await c.stop_notify(TX)
 
     if n and first_t:

@@ -36,8 +36,6 @@ void setup(void) {
   batteryInit();
   setup_init();
 
-  // Queue carries whole samples (fixes the old shared-globals race)
-  sampleQueue = xQueueCreate(16, sizeof(Sample));
 
   // Create Task
   xTaskCreate(sensor_task, "SENSOR", 2048, NULL, 2, NULL);
@@ -48,23 +46,12 @@ void setup(void) {
 }
 
 // USB serial: same commands as BLE RX (handy with `pio device monitor`).
-// Serial commands end with Enter (CR/LF). Terminals that send a whole message without a line ending
-// (e.g. VS Code Serial Monitor with "None") arrive as one multi-byte burst: 150 ms of silence after such a
-// burst also ends the command. Per-keystroke terminals (1 byte per read) must press Enter.
+// USB serial: same commands as BLE RX (pio device monitor). Line endings / idle flush handled in comm.cpp.
 void loop(void) {
-  static uint32_t lastRx = 0;
-  static bool pending = false;
   char buf[64];
   int n = 0;
   while (Serial.available() && n < (int)sizeof(buf)) buf[n++] = (char)Serial.read();
-  if (n > 0) {
-    commandFeed(CMD_SRC_SERIAL, buf, n, false);
-    lastRx = millis();
-    pending = n > 1;
-  } else if (pending && millis() - lastRx > 150) {
-    commandFeed(CMD_SRC_SERIAL, "", 0, true);
-    pending = false;
-  }
+  if (n > 0) commandFeed(CMD_SRC_SERIAL, buf, n, false);
   vTaskDelay(pdMS_TO_TICKS(20));
 }
 
@@ -74,4 +61,5 @@ void loop(void) {
 -sample rate -> bluetooth still ok                                => ODR 52 Hz, sent at 25 Hz (RATE 50 for 50 Hz)
 -bandwidth -> filter noise (ทำเป็นตาราง มี 4 ค่า)                   => 50 Hz analog AA filter + 2-sample average
 -Fifo threshold : P0.11 (จาก schematic ภาพขวาล่าง)                 => TODO F5 (wake-on-motion on INT1)
+-posture engine (angle, grace, buzz) runs on the pendant          => posture.cpp, tuned via CFG
 */

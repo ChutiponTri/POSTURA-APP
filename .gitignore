@@ -11,3 +11,5 @@ env*.json
 
 # BLE captures from tools/ble_capture.py (may contain personal sensor data)
 recordings/
+
+command.txt

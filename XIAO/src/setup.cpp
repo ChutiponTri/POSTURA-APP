@@ -19,8 +19,8 @@ static void rx_callback(uint16_t conn_handle) {
   (void)conn_handle;
   char buf[64];
   int n;
+  // A line may span several writes (MTU 23); comm.cpp ends it on "\n" or after 150 ms of silence.
   while ((n = bleuart.read(buf, sizeof(buf))) > 0) commandFeed(CMD_SRC_BLE, buf, n, false);
-  commandFeed(CMD_SRC_BLE, "", 0, true);
 }
 
 // Function to Initialize BLE

@@ -76,21 +76,48 @@ IMU: LSM6DS3 ODR 52 Hz, AA filter 50 Hz, read at 50 Hz, 2 readings averaged per 
 Advertised name `SmartHealth-XIAO-<last 4 hex of MAC>`, NUS service in the advert. DIS: manufacturer "Postura",
 model "XIAO nRF52840 Sense", firmware rev = FW_VERSION. BAS = measured battery %.
 
+### Posture packet (fw 0.3.0+, 14 B, notify, `rate` Hz = 10 default)
+| byte | field |
+|---|---|
+| 0 | type **0x81** |
+| 1–2 | seq u16 |
+| 3–4 / 5–6 / 7–8 | pitch i16, roll i16, tilt u16 — 0.1° from neutral (pitch = tilt without CAL FWD) |
+| 9 | state 0 NOCAL · 1 GOOD · 2 WARN · 3 SLOUCH · 4 MOVING |
+| 10 | seconds until next buzz (255 = none pending) |
+| 11 | battery % (255 unknown) |
+| 12 | flags: bit0 charging · bit1 motor on · bit2 IMU fault · bit3 snoozed · bit4 alerts enabled · bit5 forward calibrated · bit6 time synced |
+| 13 | buzzes in the current episode |
+
+### Event packet (fw 0.3.0+, 18 B)
+0 type **0x82** · 1–2 id u16 · 3–6 time u32 (unix s if synced, else uptime s) · 7 kind (1 ALERT, 2 END, 3 ACK, 4 SNOOZE) ·
+8 alert # / alerts in episode · 9–10 episode duration s · 11–12 peak angle 0.1° · 13 flags (bit0 time synced, bit1 dismissed) ·
+14–15 reaction s first buzz → corrected (0xFFFF n/a) · 16 battery % · 17 state.
+Packet type is unambiguous: 14 B + 0x81 / 16 B + bit7 of byte 15 (raw v1) / 18 B + 0x82 / anything else = ASCII.
+
 ### Commands (phone → pendant, RX `6e400002`)
-ASCII, one per write (or `\n`-terminated), case-insensitive. Replies are ASCII lines on TX (never bit7 set, so they
-can't be mistaken for a v1 packet; may arrive split over several notifications). Same commands work over USB serial
-(`pio device monitor -b 115200`). Laptop tool: `tools/pendant.py`.
+ASCII line ending in `\n`; may span several writes (MTU 23 → ≤ 20 B per write; app chunks). Without a line ending,
+150 ms of silence after a multi-byte write also ends it. Case-insensitive. Replies are ASCII lines on TX (never
+bit7, may be split over notifications). Same commands over USB serial (`pio device monitor`). Laptop tool:
+`tools/pendant.py`. Posture/alert parameters: **docs/POSTURE_ALERTS.md**.
 | command | reply | notes |
 |---|---|---|
-| `INFO?` | `INFO fw=0.2.1 hw=xiao-sense name=… rate=25 stream=1 vibpin=D7 imu=ok` | |
+| `INFO?` | `INFO fw=0.3.0 hw=xiao-sense name=… rate=25 stream=1 vibpin=D7 imu=ok cal=1 fwd=0 time=1` | |
 | `BAT?` | `BAT mv=3912 pct=71 chg=1` | pct -1 = no battery (<2.5 V) |
-| `STREAM 0\|1` | `OK STREAM 1` | pause/resume samples |
-| `RATE 25\|50` | `OK RATE 25` | |
-| `VIB <ms> [repeat] [duty%]` | `OK VIB 300 1 100` | ms ≤ 2000, repeat ≤ 5, duty 10–100 (100 Hz soft PWM); `VIB 0` stops; newest command wins; auto-off on disconnect. `ERR VIB no motor pin` until VIBPIN set |
-| `VIBPIN <0-10>\|NONE`, `VIBPIN?` | `OK VIBPIN 3` | header pin of the motor driver (saved in flash) |
-| `VIBDUTY <10-100>` | `OK VIBDUTY 80` | default strength (saved) |
-| `VIBSCAN` | `VIBSCAN D0` … `OK VIBSCAN done` | pulses D0..D10 for 0.4 s each (~22 s) to find the motor pin |
-| `CAL` | `OK CAL x y z` | store current (smoothed) gravity as the "good posture" reference (saved) |
-| `ALERT <deg> <sec> [ALWAYS]`, `ALERT OFF`, `ALERT?` | `ALERT OFFLINE deg=20 sec=10 cal=1 angle=4.2` | pendant-side buzz when tilted > deg for sec (gyro-gated, 60 s cooldown). Default mode only while **no phone** is connected; ALWAYS for bench tests |
+| `STATE?` | `STATE SLOUCH pitch=24.1 roll=0.0 tilt=24.1 grace=3 alerts=0 snoozed=0 en=1` | |
+| `CFG?` | `CFG en=1 warn=10 …` (2 lines) then `OK CFG?` | |
+| `CFG k=v [k=v…]` | `OK CFG` / `ERR CFG …` | all-or-nothing, saved in flash |
+| `CFG RESET`, `CFG HELP` | | defaults / list keys with ranges |
+| `CAL`, `CAL FWD`, `CAL CLEAR`, `CAL?` | `OK CAL` | neutral · forward lean (≥ 8° from neutral) · clear |
+| `ACK` | `OK ACK` | user dismissed the current episode |
+| `SNOOZE <min>` | `OK SNOOZE 30` | 0 cancels, ≤ 480 |
+| `TIME <unix>` / `TIME` | `OK TIME` | app sends on connect |
+| `LOG?` | `LOG n=…`, event packets, `OK LOG` | `LOG ACK <id>` drops events ≤ id |
+| `BUZZ` | `OK BUZZ` | play the saved alert pattern (Settings "Test vibration") |
+| `STREAM 0\|1` | `OK STREAM 1` | raw v1 packets on/off |
+| `RATE 25\|50` | `OK RATE 25` | raw v1 rate |
+| `VIB <ms> [repeat] [duty%]` | `OK VIB 300 1 100` | manual buzz (caps ≤2 s, ≤5); `VIB 0` stops |
+| `VIBPIN <0-10>\|NONE`, `VIBPIN?` | `OK VIBPIN 7` | motor pin (default D7 per doc-nrf), saved |
+| `VIBSCAN` | `VIBSCAN D0` … `OK VIBSCAN done` | pulses D0..D10, 0.4 s each |
+Removed in 0.3.0: `ALERT …`, `VIBDUTY` (replaced by `CFG en/slouch/grace/pwr…`).
 
 App parser must keep supporting the legacy ASCII format (reassemble on `\r\n`) until both boards are reflashed.

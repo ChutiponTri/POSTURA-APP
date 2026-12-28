@@ -4,7 +4,8 @@
 #include <Arduino.h>
 
 // Function Declaration
-void comm_task(void *pvParam);      // sends samples over BLE (binary v1)
+void comm_task(void *pvParam);      // drains the TX queue to BLE notifications
+bool txSend(const uint8_t *data, uint8_t len);  // queue a binary packet (≤ 20 B); false if full / no phone
 void command_task(void *pvParam);   // executes ASCII commands from BLE RX / USB serial
 typedef enum { CMD_SRC_BLE, CMD_SRC_SERIAL } CmdSource;
 void comm_init(void);               // create queues (call before tasks / BLE start)
