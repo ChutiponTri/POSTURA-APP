@@ -70,7 +70,7 @@ Binary, little-endian, **one 16-byte notification** per sample, **25 Hz** defaul
 | 2–7 | ax, ay, az | int16 ×3 | mg (IMU ±4 g, 0.122 mg/LSB) |
 | 8–13 | gx, gy, gz | int16 ×3 | 0.1 °/s (IMU ±245 dps) |
 | 14 | battery | uint8 | % (255 = unknown / no battery) |
-| 15 | flags | uint8 | bit0 = charging, bit7 = 1 (format marker) |
+| 15 | flags | uint8 | bit0 = charging, bit1 = motor running (0.2.1+, samples may be disturbed), bit2 = IMU fault (0.2.1+), bit7 = 1 (format marker) |
 
 IMU: LSM6DS3 ODR 52 Hz, AA filter 50 Hz, read at 50 Hz, 2 readings averaged per 25 Hz sample.
 Advertised name `SmartHealth-XIAO-<last 4 hex of MAC>`, NUS service in the advert. DIS: manufacturer "Postura",
@@ -82,7 +82,7 @@ can't be mistaken for a v1 packet; may arrive split over several notifications).
 (`pio device monitor -b 115200`). Laptop tool: `tools/pendant.py`.
 | command | reply | notes |
 |---|---|---|
-| `INFO?` | `INFO fw=0.2.0 hw=xiao-sense name=… rate=25 stream=1 vibpin=D3\|NONE` | |
+| `INFO?` | `INFO fw=0.2.1 hw=xiao-sense name=… rate=25 stream=1 vibpin=D7 imu=ok` | |
 | `BAT?` | `BAT mv=3912 pct=71 chg=1` | pct -1 = no battery (<2.5 V) |
 | `STREAM 0\|1` | `OK STREAM 1` | pause/resume samples |
 | `RATE 25\|50` | `OK RATE 25` | |

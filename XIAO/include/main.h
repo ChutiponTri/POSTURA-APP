@@ -15,7 +15,7 @@
 #define NAME_PREFIX "SmartHealth-XIAO"
 #endif
 #ifndef VIB_PIN_DEFAULT
-#define VIB_PIN_DEFAULT -1
+#define VIB_PIN_DEFAULT 7
 #endif
 
 // Global Variable
@@ -31,5 +31,6 @@ void startAdv(void);
 void connect_callback(uint16_t conn_handle);
 void disconnect_callback(uint16_t conn_handle, uint8_t reason);
 bool bleConnected(void);
+void watchdogFeed(void);
 
 #endif

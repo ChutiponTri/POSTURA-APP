@@ -27,7 +27,7 @@ static void rx_callback(uint16_t conn_handle) {
 void setup_init(void) {
   Serial.begin(115200);
 
-  Bluefruit.autoConnLed(true);
+  Bluefruit.autoConnLed(false);  // LEDs stay off to save battery (doc-nrf)
   Bluefruit.configPrphBandwidth(BANDWIDTH_MAX);
   Bluefruit.begin();
   Bluefruit.setTxPower(4);    // Check bluefruit.h for supported values

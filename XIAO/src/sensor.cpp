@@ -8,6 +8,7 @@
 QueueHandle_t sampleQueue;
 volatile uint8_t outputHz = 25;
 volatile bool streamEnabled = true;
+volatile bool imuFault = false;
 
 #define READ_PERIOD_MS 20          // 50 Hz reads; IMU ODR 52 Hz
 #define BATTERY_PERIOD_MS 10000
@@ -34,7 +35,8 @@ static void imuInit(void) {
   imu.settings.gyroRange = 245;       // ±245 dps → 8.75 mdps/LSB (was ±2000)
   imu.settings.gyroSampleRate = 52;
   imu.settings.tempEnabled = 0;
-  if (imu.begin() != 0) Serial.println("IMU init failed");
+  imuFault = imu.begin() != 0;
+  if (imuFault) Serial.println("IMU init failed");
 }
 
 // Pendant-side posture alert: buzz when tilted > alertDeg from the CAL reference for alertSec,
@@ -122,6 +124,7 @@ void sensor_task(void* pvParam) {
       }
     }
 
+    watchdogFeed();
     vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(READ_PERIOD_MS));
   }
 }

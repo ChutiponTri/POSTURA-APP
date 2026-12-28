@@ -15,6 +15,7 @@ typedef struct {
 extern QueueHandle_t sampleQueue;
 extern volatile uint8_t outputHz;    // 25 or 50
 extern volatile bool streamEnabled;  // STREAM 0|1
+extern volatile bool imuFault;       // begin() failed / WHO_AM_I wrong
 
 // Function Declaration
 void sensor_task(void *pvParam);

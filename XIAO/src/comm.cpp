@@ -9,7 +9,8 @@
 // ---------------------------------------------------------------------------
 // Pendant -> phone: binary v1, one 16-byte notification per sample (docs/BLE_PROTOCOL.md)
 //   0-1 seq u16 | 2-7 ax,ay,az i16 mg | 8-13 gx,gy,gz i16 0.1 dps | 14 battery % (255 unknown)
-//   15 flags: bit0 charging, bit7 = 1 (format marker; ASCII replies never have bit7 set)
+//   15 flags: bit0 charging, bit1 motor running (IMU may be disturbed), bit2 IMU fault,
+//             bit7 = 1 (format marker; ASCII replies never have bit7 set)
 // ---------------------------------------------------------------------------
 static int16_t clamp16(float v) {
   if (v > 32767.0f) return 32767;
@@ -38,7 +39,7 @@ void comm_task(void* pvParam) {
       put16(p + 10, clamp16(s.gy * 10.0f));
       put16(p + 12, clamp16(s.gz * 10.0f));
       p[14] = batteryPct;
-      p[15] = 0x80 | (batteryCharging ? 0x01 : 0x00);
+      p[15] = 0x80 | (batteryCharging ? 0x01 : 0) | (vibeBusy() ? 0x02 : 0) | (imuFault ? 0x04 : 0);
       bleuart.write(p, sizeof(p));
     }
 
@@ -72,7 +73,7 @@ void reply(const char *fmt, ...) {
   buf[n++] = '\n';
   buf[n] = 0;
   if (bleConnected() && bleuart.notifyEnabled()) bleuart.write((const uint8_t *)buf, n);
-  if (Serial) Serial.print(buf);
+  Serial.print(buf);  // dropped when no USB host is listening
 }
 
 static void pushLine(LineBuf &l) {
@@ -106,8 +107,8 @@ static void pinName(int8_t pin, char *out, size_t n) {
 static void cmdInfo(void) {
   char vp[8];
   pinName(cfg.vibPin, vp, sizeof(vp));
-  reply("INFO fw=%s hw=xiao-sense name=%s rate=%u stream=%d vibpin=%s", FW_VERSION, deviceName,
-        outputHz, streamEnabled ? 1 : 0, vp);
+  reply("INFO fw=%s hw=xiao-sense name=%s rate=%u stream=%d vibpin=%s imu=%s", FW_VERSION, deviceName,
+        outputHz, streamEnabled ? 1 : 0, vp, imuFault ? "FAIL" : "ok");
 }
 
 static void execute(char *line) {

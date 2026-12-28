@@ -17,7 +17,7 @@
 - **No payments** this phase (no Apple Developer Program, no paid cloud tiers).
 - Target UX: **phones and iPads, portrait and landscape**. Linux window defaults to 430×900 (phone-like); resize it to test tablet layouts.
 - UI reference: screenshots in `refimg/` (dark charcoal + cyan; coral for bad). Must support **light and dark** via FlexColorScheme.
-- Sensor is a **necklace pendant** → must handle swing. Pendant has a **vibration motor** (pin unknown → `VIBSCAN`); phone decides when to buzz (`VIB` command), pendant-side `ALERT` is an offline fallback (D-026).
+- Sensor is a **necklace pendant** → must handle swing. Pendant has a **vibration motor** (D7 → AO3400A, per `docs/doc-nrf.pdf` + `doc-esp32.pdf` hardware handoffs); phone decides when to buzz (`VIB` command), pendant-side `ALERT` is an offline fallback (D-026).
 
 ## Repository layout (since 2026-12-26)
 - `postura/` – **the Flutter app** (all `lib/…`, `test/…`, `android|ios|linux/`, `pubspec.yaml`, `env.json` paths below are relative to it). Run every `flutter` command from `postura/`.
