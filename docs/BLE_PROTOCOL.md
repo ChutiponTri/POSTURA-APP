@@ -62,15 +62,35 @@ Tool: `tools/ble_capture.py [seconds] [name]` (capture + analysis).
 2. **Connection interval test**: set BlueZ min/max interval to 7.5–15 ms (needs root: `/sys/kernel/debug/bluetooth/hci0/conn_min_interval` / `conn_max_interval`, units 1.25 ms) and recapture. If the rate rises, the cap is the link pacing; if not, the firmware has a fixed delay.
 3. Same capture on the ESP32-C6 (`SmartHealth-FullTest`).
 
-## Proposed format v1 (pending firmware owner OK — see DECISIONS.md D-007)
-Binary, little-endian, **one 16-byte notification** per sample at 25–50 Hz (fits MTU 23):
+## Format v1 — implemented in XIAO firmware 0.2.0 (2026-12-28)
+Binary, little-endian, **one 16-byte notification** per sample, **25 Hz** default (`RATE 50` → 50 Hz), fits MTU 23:
 | bytes | field | type | unit |
 |---|---|---|---|
-| 0–1 | seq | uint16 | wraps; detects drops |
-| 2–7 | ax, ay, az | int16 ×3 | mg |
-| 8–13 | gx, gy, gz | int16 ×3 | 0.1 °/s |
-| 14 | battery | uint8 | % (255 = unknown) |
-| 15 | flags | uint8 | bit0 = charging, bit7 = format version marker |
+| 0–1 | seq | uint16 | wraps; counts only while a phone is connected → a gap = real loss |
+| 2–7 | ax, ay, az | int16 ×3 | mg (IMU ±4 g, 0.122 mg/LSB) |
+| 8–13 | gx, gy, gz | int16 ×3 | 0.1 °/s (IMU ±245 dps) |
+| 14 | battery | uint8 | % (255 = unknown / no battery) |
+| 15 | flags | uint8 | bit0 = charging, bit7 = 1 (format marker) |
 
-Optional RX commands (ASCII, 1 line): `RATE 25|50`, `STREAM 0|1`, `INFO?` → replies `FW x.y.z` on TX.
+IMU: LSM6DS3 ODR 52 Hz, AA filter 50 Hz, read at 50 Hz, 2 readings averaged per 25 Hz sample.
+Advertised name `SmartHealth-XIAO-<last 4 hex of MAC>`, NUS service in the advert. DIS: manufacturer "Postura",
+model "XIAO nRF52840 Sense", firmware rev = FW_VERSION. BAS = measured battery %.
+
+### Commands (phone → pendant, RX `6e400002`)
+ASCII, one per write (or `\n`-terminated), case-insensitive. Replies are ASCII lines on TX (never bit7 set, so they
+can't be mistaken for a v1 packet; may arrive split over several notifications). Same commands work over USB serial
+(`pio device monitor -b 115200`). Laptop tool: `tools/pendant.py`.
+| command | reply | notes |
+|---|---|---|
+| `INFO?` | `INFO fw=0.2.0 hw=xiao-sense name=… rate=25 stream=1 vibpin=D3\|NONE` | |
+| `BAT?` | `BAT mv=3912 pct=71 chg=1` | pct -1 = no battery (<2.5 V) |
+| `STREAM 0\|1` | `OK STREAM 1` | pause/resume samples |
+| `RATE 25\|50` | `OK RATE 25` | |
+| `VIB <ms> [repeat] [duty%]` | `OK VIB 300 1 100` | ms ≤ 2000, repeat ≤ 5, duty 10–100 (100 Hz soft PWM); `VIB 0` stops; newest command wins; auto-off on disconnect. `ERR VIB no motor pin` until VIBPIN set |
+| `VIBPIN <0-10>\|NONE`, `VIBPIN?` | `OK VIBPIN 3` | header pin of the motor driver (saved in flash) |
+| `VIBDUTY <10-100>` | `OK VIBDUTY 80` | default strength (saved) |
+| `VIBSCAN` | `VIBSCAN D0` … `OK VIBSCAN done` | pulses D0..D10 for 0.4 s each (~22 s) to find the motor pin |
+| `CAL` | `OK CAL x y z` | store current (smoothed) gravity as the "good posture" reference (saved) |
+| `ALERT <deg> <sec> [ALWAYS]`, `ALERT OFF`, `ALERT?` | `ALERT OFFLINE deg=20 sec=10 cal=1 angle=4.2` | pendant-side buzz when tilted > deg for sec (gyro-gated, 60 s cooldown). Default mode only while **no phone** is connected; ALWAYS for bench tests |
+
 App parser must keep supporting the legacy ASCII format (reassemble on `\r\n`) until both boards are reflashed.

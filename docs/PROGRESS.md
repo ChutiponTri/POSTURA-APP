@@ -20,6 +20,9 @@
 - [ ] **Run on Linux against the real nRF52840** (blocked: user must install Linux build deps, see Phase 0)
 - [ ] Test on iPhone (Phase 6 build route) — iOS MTU/interval may raise the rate
 - [ ] ESP32-C6 capture + test (not yet sniffed)
+- [x] XIAO firmware 0.2.0 (user's own code, D-025): binary v1 25 Hz + seq + gyro, ±4 g/±245 dps, battery, real DIS/name `SmartHealth-XIAO-<mac4>`, ASCII commands (INFO?/BAT?/VIB/VIBPIN/VIBSCAN/CAL/ALERT…), pendant-side offline alert — **builds clean, not flashed yet**
+- [ ] **User action:** flash XIAO (`cd XIAO && ~/.platformio/penv/bin/pio run -t upload`), then `VIBSCAN` to find motor pin → `VIBPIN <n>`, and `BAT?` for the battery problem (FIRMWARE_PLAN "Test steps")
+- [ ] App: `SensorLink.write` + vibrate/command support, firmware version + battery in Settings, "Vibrate pendant" toggle + Test
 
 ### Phase 2 — posture engine (firmware assumed OK for now, D-007; AZ truncation may limit accuracy)
 ### Phase 3 — Drift DB + real data in screens
@@ -44,7 +47,7 @@
 ### Phase 6 — iPhone build/sideload · Phase 7 — Android device test
 
 ## Known issues
-- nRF52840 firmware truncates each line at 23 bytes (AZ lost), ~3.7 Hz, no gyro (BLE_PROTOCOL.md).
+- Old company firmware (`SmartHealth-nRF52840`) truncates each line at 23 bytes (AZ lost), ~3.7 Hz, no gyro — fixed by reflashing with XIAO 0.2.0 (binary v1).
 - Linux build deps missing on dev machine (clang, cmake, ninja, GTK3 dev) — `flutter run -d linux` not yet tried.
 - Email confirmation is ON in Supabase; templates need `{{ .Token }}` for the in-app code flow.
 
@@ -58,3 +61,5 @@
 - **2026-12-26** — Phase 1 BLE built: chose universal_ble over flutter_blue_plus (licence, D-023). Added `lib/features/sensor/` (parser, link seam, controller with auto-reconnect/remember, Settings card + scan sheet, live data screen with chart + CSV). Real captures copied to `test/fixtures/` as parser regression tests. 50/50 tests, analyze clean. Not yet run on hardware from the app: Linux build deps still missing. Next: user runs `sudo apt update && sudo apt install clang cmake ninja-build libgtk-3-dev lld-18`, then `flutter run -d linux --dart-define-from-file=env.json` → Settings → Scan → Live data; then Phase 2 posture engine.
 - **2026-12-26 (2)** — Restructured repo: Flutter app moved to `postura/` (git mv, history kept); root keeps docs/, supabase/, tools/, recordings/, refimg/, blechar/, CLAUDE.md, .vscode (cwd=postura). Room for `hardwareESP32/` and `hardwarenrf/` firmware folders (user adds). Root README + .gitignore added. 50/50 tests, analyze clean from postura/.
 - **2026-12-26 (3)** — User got Linux build working (needed `lld-18` besides clang/cmake/ninja/gtk). Sign-up confirm: built-in mailer sends a **link only** (template locked without SMTP) → confirm step now = click link, then Continue (signs in with the kept password); code field optional for later SMTP; Resend email; sign-in with unconfirmed email jumps to confirm step; friendly messages for common Supabase error codes.
+- **2026-12-27** — SMTP: Resend on own domain chosen (D-024), domain verified, manual SMTP set; no email seen in Resend yet (debug steps given). Reviewed `XIAO/` firmware (XIAO nRF52840 Sense, LSM6DS3 accel+gyro, JSON over NUS ~10 Hz, no vibration code, DEVICE_NAME undefined, race on globals) → wrote **docs/FIRMWARE_PLAN.md** (plan only, awaiting answers Q1–Q5; vibration hardware model unknown).
+- **2026-12-28** — User answered Q1–Q5: XIAO code is their own (company code incomplete → D-025, D-007 superseded), part is a **vibration motor** (pin unknown, battery fitted but misbehaving), keep `SmartHealth` prefix, ESP32-C6 later with same protocol. Implemented XIAO firmware 0.2.0 (F1–F4, F6; F5 power later): struct queue + seq, IMU ±4 g/±245 dps ODR 52 Hz → binary v1 25 Hz, VBAT/charging battery, DIS, commands over BLE RX + USB serial, motor via runtime `VIBPIN` + `VIBSCAN`, `CAL`/`ALERT` offline fallback (D-026); platformio.ini with build flags. Builds warning-free (`pio run`), **not flashed/tested on hardware**. Added `tools/pendant.py` (commands + stream rate/loss). Docs: FIRMWARE_PLAN status table + test steps, BLE_PROTOCOL v1 + command table. Next: user flashes + VIBSCAN + BAT?, then app-side write/vibrate + Phase 2 posture engine.

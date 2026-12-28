@@ -6,6 +6,7 @@
 3. `docs/PLAN.md` — architecture, phases, data model
 4. `docs/CLOUD_SYNC.md` — cloud/auth/sync design (quota-optimised)
 5. `docs/BLE_PROTOCOL.md` — sensor hardware + wire format
+6. `docs/FIRMWARE_PLAN.md` — XIAO firmware: hardware pins, what was changed (F1–F6 status), test steps
 
 **At the end of a work session (or after any decision), update** `docs/PROGRESS.md`
 (checkboxes + a dated session-log entry) and `docs/DECISIONS.md`. Dates are absolute (YYYY-MM-DD).
@@ -16,11 +17,12 @@
 - **No payments** this phase (no Apple Developer Program, no paid cloud tiers).
 - Target UX: **phones and iPads, portrait and landscape**. Linux window defaults to 430×900 (phone-like); resize it to test tablet layouts.
 - UI reference: screenshots in `refimg/` (dark charcoal + cyan; coral for bad). Must support **light and dark** via FlexColorScheme.
-- Sensor is a **necklace pendant** → must handle swing; **no vibration motor** → alerts are phone-side only.
+- Sensor is a **necklace pendant** → must handle swing. Pendant has a **vibration motor** (pin unknown → `VIBSCAN`); phone decides when to buzz (`VIB` command), pendant-side `ALERT` is an offline fallback (D-026).
 
 ## Repository layout (since 2026-12-26)
 - `postura/` – **the Flutter app** (all `lib/…`, `test/…`, `android|ios|linux/`, `pubspec.yaml`, `env.json` paths below are relative to it). Run every `flutter` command from `postura/`.
-- `hardwareESP32/`, `hardwarenrf/` – pendant firmware, added by the user (company custom; see D-007). Don't modify without being asked.
+- `XIAO/` – XIAO nRF52840 Sense firmware (user's own code, PlatformIO, Bluefruit, FreeRTOS). Build `cd XIAO && ~/.platformio/penv/bin/pio run` (must stay warning-free in `src/`). Binary v1 + ASCII commands, see BLE_PROTOCOL.md / FIRMWARE_PLAN.md. Keep firmware and app protocol in sync.
+- `hardwareESP32/`, `hardwarenrf/` – other pendant firmware, may be added by the user.
 - Root: `docs/`, `supabase/`, `tools/`, `recordings/` (gitignored), `refimg/`, `blechar/`, `.claude/skills/`, `.vscode/launch.json` (cwd = postura).
 
 ## Stack
@@ -51,6 +53,7 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - (in `postura/`) `flutter run -d linux --dart-define-from-file=env.json` (omit the flag for local-only mode) · `flutter test` (renders all tabs at iPhone/iPad × portrait/landscape × light/dark) · `flutter analyze`
 - Python tools (from the repo root): `python3 -m venv .venv && .venv/bin/pip install bleak pgserver`
   - BLE sniff: `.venv/bin/python -I tools/ble_sniff.py 8`
+  - Pendant commands/stream check (firmware ≥0.2.0): `.venv/bin/python -I tools/pendant.py "INFO?" "BAT?"`
   - Migration + RLS test: `.venv/bin/python -I tools/test_migration.py`
 
 ## Rules

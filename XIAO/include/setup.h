@@ -4,6 +4,4 @@
 // Function Declaration
 void setup_init(void);
 
-// Global Variables
-
 #endif

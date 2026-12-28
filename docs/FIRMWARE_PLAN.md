@@ -1,0 +1,60 @@
+# Firmware plan — XIAO nRF52840 Sense pendant
+
+Source: `XIAO/` (user's own code; original = git commit `17bd953 ADD XIAO`). The company-flashed firmware on the
+sniffed `SmartHealth-nRF52840` was incomplete → replaced by this code (D-025).
+Build: `cd XIAO && ~/.platformio/penv/bin/pio run` (PlatformIO already installed on the dev machine, platform
+`maxgerhardt/platform-nordicnrf52`, board `xiaoblesense_adafruit`). Flash: `pio run -t upload` (double-tap reset if needed).
+
+## Answers from the user (2026-12-28)
+- **Q1** XIAO code is the user's own → free to modify. The company's flashed code was incomplete.
+- **Q2** It is a **vibration motor** — should buzz when posture passes the threshold.
+- **Q3** Motor pin **unknown** (no pinout). A battery is fitted but works improperly (cause unknown).
+- **Q4** Keep `SmartHealth` prefix this phase (POSTURA maybe later).
+- **Q5** ESP32-C6 will use the same protocol later; focus on nRF first.
+
+## Hardware facts (from the Seeed variant files)
+| Part | Pin | Notes |
+|---|---|---|
+| LSM6DS3TR-C | Wire1 SDA P0.07 / SCL P0.27, power P1.08 (D15), INT1 P0.11 (D18) | lib redefines `Wire` → `Wire1` |
+| VBAT | P0.31 (`PIN_VBAT`=32) via 1 M/510 k divider | enable P0.14 (`VBAT_ENABLE`) **LOW** (Seeed: keep it low) |
+| Charger BQ25100 | ~CHG P0.17 (D23, low = charging), HICHG P0.13 (D22) | |
+| Header | D0–D10 = P0.02, P0.03, P0.28, P0.29, P0.04, P0.05, P1.11, P1.12, P1.13, P1.14, P1.15 | motor driver is on one of these (unknown) |
+| LEDs | red P0.26, blue P0.06 (BLE conn LED), green P0.30 | |
+
+Motor must be behind a transistor/driver (coin motor 60–100 mA vs ~15 mA GPIO).
+
+## Review of the original code (2026-12-27)
+JSON line `{"ax":…,"gz":…}` ~10 Hz, 2 decimals; IMU lib defaults ±16 g / ±2000 dps / 416 Hz; globals shared between
+tasks (race), queue carried an unused `millis()`; no seq; DIS placeholder; BAS fixed 100; no RX; no vibration; always on;
+`DEVICE_NAME "XIAO GREEN"` hard-coded inside the vendored `lib/Bluefruit52Lib/src/bluefruit.h`; `test/demo.py` stale.
+
+## Status of the modifications
+| # | Item | Status |
+|---|---|---|
+| F1 | Sample struct through the queue, `seq`; IMU ±4 g / ±245 dps, ODR 52 Hz, BW 50; 12-byte burst read at 50 Hz, 2-avg → **binary v1 25 Hz** (`RATE 50`); JSON only on USB serial with `-DDEBUG_SERIAL`; conn interval 15–30 ms | ✅ built 2026-12-28, **not yet flashed/tested** |
+| F2 | Name `SmartHealth-XIAO-<mac4>`; DIS Postura / XIAO nRF52840 Sense / FW_VERSION; battery mV→% from VBAT, charging from ~CHG, in packet + BAS notify; `BAT?` for diagnosis | ✅ built, untested (battery issue → check `BAT?`) |
+| F3 | Motor: `VIB <ms> [rep] [duty]` (caps, newest wins, auto-off on disconnect), `VIBPIN` (saved in flash, D0–D10), `VIBSCAN` to find the pin, `VIBDUTY` | ✅ built, untested |
+| F3b | Pendant-side threshold alert: `CAL` reference + `ALERT <deg> <sec> [ALWAYS]`; LPF gravity (τ 0.5 s), gyro gate 60 dps, 3° hysteresis, 60 s cooldown; default only when **no phone** connected (phone posture engine is primary) | ✅ built, untested |
+| F4 | Commands `INFO? BAT? STREAM RATE VIB VIBPIN VIBDUTY VIBSCAN CAL ALERT` over NUS RX **and** USB serial | ✅ built |
+| F5 | Power: low-power ODR when idle, slow advertising, wake-on-motion (INT1) + systemOff | ⏳ later (adv fast 30 s then slow done) |
+| F6 | `platformio.ini` in repo with build flags `FW_VERSION`, `NAME_PREFIX`, `VIB_PIN_DEFAULT`; removed unused U8g2/ArduinoJson; vendored `lib/` left as is | ✅ (lib cleanup later, needs testing) |
+
+Files: `src/{main,setup,sensor,comm,vibe,battery,config}.cpp`, `include/*.h`. Settings persist in `/postura.cfg`
+(InternalFS, `Config` struct, magic `PST2`). Protocol + command table: `docs/BLE_PROTOCOL.md`.
+
+## Test steps for the user (after flashing)
+1. `pio device monitor -b 115200` → type `INFO?`, `BAT?` (battery diagnosis: mV, chg).
+2. Find the motor: `VIBSCAN` (serial or `.venv/bin/python -I tools/pendant.py VIBSCAN`), feel which `D<n>` buzzes →
+   `VIBPIN <n>` → `VIB 300 2`.
+3. Stream check: `.venv/bin/python -I tools/pendant.py` → expect ~25 Hz, ~0 % loss.
+4. App: Settings → Scan → `SmartHealth-XIAO-xxxx` → Live data shows format **binary v1**, gyro, battery.
+5. Optional: stand straight → `CAL` → `ALERT 20 5 ALWAYS` → lean forward 5 s → buzz. `ALERT 20 10` for offline-only.
+
+## App changes still to do
+- `SensorLink.write(RX)` + `SensorController.command()` / `vibrate()`; read replies (ASCII lines on TX).
+- Settings: firmware version (`INFO?`), real battery, "Vibrate pendant" toggle + strength + **Test**; dev: VIBPIN/VIBSCAN.
+- Alerts (Phase 2 posture engine) send `VIB` when bad posture is held; push `CAL`/`ALERT` config for offline fallback.
+
+## Open
+- Motor pin + driver (VIBSCAN will tell the pin), battery problem (needs `BAT?` output).
+- ESP32-C6 port of the same protocol (later).
