@@ -1,4 +1,10 @@
-# Firmware plan — XIAO nRF52840 Sense pendant
+# Firmware plan — Postura pendants (XIAO nRF52840 Sense + XIAO ESP32-C6)
+
+**Since 0.4.0 (2026-12-29, D-029) both pendants share one core: `pendant_core/`** (posture engine + `cfgDefs[]`,
+commands, TX queue, settings blob, motor patterns, sensor loop, battery %). A board only implements the hooks in
+`pendant_core/include/pendant_board.h` (+ `pendant_port.h`): `XIAO/src/board.cpp` (Arduino/Bluefruit) and
+`ESP32/src/board.cpp` + `ble.c` (ESP-IDF/NimBLE). Change behaviour once in the core, rebuild **both**:
+`cd XIAO && ~/.platformio/penv/bin/pio run` · `cd ESP32 && ~/.platformio/penv/bin/pio run`. Section "ESP32-C6" below.
 
 Source: `XIAO/` (user's own code; original = git commit `17bd953 ADD XIAO`). The company-flashed firmware on the
 sniffed `SmartHealth-nRF52840` was incomplete → replaced by this code (D-025).
@@ -56,6 +62,8 @@ tasks (race), queue carried an unused `millis()`; no seq; DIS placeholder; BAS f
 | F9 | Serial: commands end with Enter; message-style senders (one multi-byte burst, no EOL) end after 150 ms silence; per-keystroke terminals need Enter. platformio.ini: `monitor_echo`, `monitor_eol = LF`, `send_on_enter, time` filters, port auto-detected by USB id (a `monitor_port` glob on /dev/serial/by-id does **not** work in pio) | ✅ verified with `pio device monitor` |
 | F10 | **0.3.0 posture engine** (posture.cpp): angles vs CAL/CAL FWD, motion gate, hysteresis, grace/repeat/maxrep, pattern buzz, events (RAM ring 64, LOG?/ACK), TIME sync; `CFG` table (16 keys, flash `PST3`, old config ignored → re-set `VIBPIN`/`CAL`); posture packet 0x81 @10 Hz + event 0x82; single TX queue; BLE commands may span writes (idle flush). ALERT/VIBDUTY removed | ✅ flashed 2026-12-28, serial+BLE verified (CFG/CAL/STATE/LOG); slouch → buzz not yet tested on body |
 | F12 | Flash event/minute log (QSPI 2 MB), session start/end events | ⏳ |
+| F11 | **0.4.0 shared core** (`pendant_core/`, D-029): engine/commands/motor/sensor loop/config moved out of XIAO/src; XIAO keeps setup/main/board.cpp (`lib_deps = symlink://../pendant_core`, `-I include`). New: IMU read failures (25 in a row) → `imuFault` (flags bit2, motor stopped, episode ended), re-init every 5 s; posture packets keep flowing while faulted; VIBSCAN skips pins the board marks busy | ✅ XIAO builds (same size); **XIAO not reflashed yet** (not connected) — flash + `INFO?` → fw=0.4.0, settings kept (`PST3` unchanged) |
+| F13 | **ESP32-C6 port 0.4.0** (ESP-IDF 5.5, NimBLE) — see section below | ✅ flashed 2026-12-29 on `SmartHealth-C6-836A`, serial + BLE verified |
 | F6 | `platformio.ini` in repo with build flags `FW_VERSION`, `NAME_PREFIX`, `VIB_PIN_DEFAULT`; removed unused U8g2/ArduinoJson; vendored `lib/` left as is | ✅ (lib cleanup later, needs testing) |
 
 Files: `src/{main,setup,sensor,comm,vibe,battery,config}.cpp`, `include/*.h`. Settings persist in `/postura.cfg`
@@ -79,4 +87,24 @@ Files: `src/{main,setup,sensor,comm,vibe,battery,config}.cpp`, `include/*.h`. Se
 - **Battery** — now connected: 2845 → 2956 mV while charging (chg=1) = deeply discharged cell in pre-charge; let it charge, re-check `BAT?` (expect >3.3 V, then rising to ~4.2 V).
 - (earlier) **Battery not seen**: `BAT?` = 1.86–1.88 V with chg=1, unchanged after ~1 h on USB (2026-12-28) → cell not connected / broken lead / reversed / protection tripped (over-discharged). Motor (D7, AO3400A) did not buzz during VIBSCAN — most likely powered from BAT+, so it needs a working cell. Check with a multimeter: cell voltage on its own leads, then on BAT+/BAT− pads; polarity.
 - Optional: 100 mA charging (HICHG LOW) = 0.25 C for 400 mAh — only after checking the cell datasheet (doc says confirm charge current).
-- ESP32-C6 port of the same protocol (later).
+
+## ESP32-C6 (Set 1: XIAO ESP32-C6 + MPU-6050) — `ESP32/`, fw 0.4.0 (2026-12-29)
+Build/flash/serial: `cd ESP32 && ~/.platformio/penv/bin/pio run [-t upload]` · `pio device monitor` (USB-JTAG, ttyACM;
+**opening the port resets the C6** — normal for its USB-JTAG). Framework **ESP-IDF** (user's project choice) + NimBLE.
+Settings: `sdkconfig.defaults` (delete `sdkconfig.seeed_xiao_esp32c6` to regenerate after editing).
+| Item | ESP32-C6 implementation |
+|---|---|
+| Name / DIS | `SmartHealth-C6-<last 2 addr bytes>` (e.g. `SmartHealth-C6-836A`, addr 10:BD:A3:A0:83:6A); DIS Postura / "XIAO ESP32-C6 + MPU-6050" / `xiao-esp32c6` / fw; INFO `hw=xiao-esp32c6` |
+| BLE | NUS (same UUIDs) + BAS + DIS, NUS UUID in adv, name in scan response, fast adv 30 s then slow, 15–30 ms conn request, notifications split by MTU (works at BlueZ MTU 23) |
+| IMU | MPU-6050 on D4/GPIO22 SDA, D5/GPIO23 SCL (internal pull-ups on as backup), 400 kHz; probes 0x68/0x69, WHO_AM_I 0x68 (also accepts 0x70/0x71/0x73 clones); ±4 g, ±250 dps, DLPF 44 Hz, 50 Hz → 25 Hz averaged (same as XIAO) |
+| Motor | D7 / GPIO17 → AO3400A; driven LOW first in `app_main` (+ internal pull-down). **Console moved to USB-JTAG only** — the default UART0 console uses GPIO17 as RX (pull-up → gate could turn on) |
+| Board pins | user LED GPIO15 off (HIGH); RF switch GPIO3 LOW + GPIO14 LOW = built-in antenna |
+| Settings | NVS blob `postura/cfg` (same `Config` struct/magic as XIAO) |
+| Watchdog | task WDT 8 s on the sensor task → panic reboot; brownout detector on |
+| Battery | **not measurable**: the XIAO ESP32-C6 has no on-board VBAT divider or charge pin → `BAT? mv=0 pct=-1`, battery byte 255. To add: BAT+ → 200 k → D0 → 200 k → GND, then `-DBAT_ADC_DPIN=0` in platformio.ini |
+| Wi-Fi / 802.15.4 | never started |
+Verified 2026-12-29: `INFO? BAT? STATE? CFG? CFG set/validation, CAL (kept after reboot), CAL FWD (rejected flat), BUZZ, VIB, VIBSCAN (D4/D5 skipped), TIME, LOG?`
+over USB; over BLE (`tools/pendant.py --name SmartHealth-C6`): same replies, raw v1 + posture packets, 0 % loss.
+**Not tested:** motor actually buzzing (wiring on this board unknown to me), slouch on body.
+Open (C6): battery divider; ROM boot leaves GPIO17 as UART RX with pull-up for ~0.3 s before `app_main` → the
+board's gate pull-down resistor (doc-esp32) must win; deep sleep / power (F5); bonding.

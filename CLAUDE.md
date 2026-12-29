@@ -23,8 +23,10 @@
 
 ## Repository layout (since 2026-12-26)
 - `postura/` – **the Flutter app** (all `lib/…`, `test/…`, `android|ios|linux/`, `pubspec.yaml`, `env.json` paths below are relative to it). Run every `flutter` command from `postura/`.
-- `XIAO/` – XIAO nRF52840 Sense firmware (user's own code, PlatformIO, Bluefruit, FreeRTOS). Build `cd XIAO && ~/.platformio/penv/bin/pio run` (must stay warning-free in `src/`). Binary v1 + ASCII commands, see BLE_PROTOCOL.md / FIRMWARE_PLAN.md. Keep firmware and app protocol in sync.
-- `hardwareESP32/`, `hardwarenrf/` – other pendant firmware, may be added by the user.
+- `pendant_core/` – **firmware shared by both pendants** (posture engine + `cfgDefs[]`, commands, packets, motor, sensor loop, config; D-029). Boards implement `include/pendant_board.h` hooks. After any core change rebuild **both** boards (must stay warning-free outside vendored `XIAO/lib`).
+- `XIAO/` – XIAO nRF52840 Sense board port (user's own code, PlatformIO, Arduino/Bluefruit, FreeRTOS): `src/{main,setup,board}.cpp`. Build `cd XIAO && ~/.platformio/penv/bin/pio run`.
+- `ESP32/` – XIAO ESP32-C6 + MPU-6050 board port (ESP-IDF 5.5 + NimBLE): `src/{main,board}.cpp`, `src/ble.c`, `sdkconfig.defaults`. Build `cd ESP32 && ~/.platformio/penv/bin/pio run`. Serial = USB-JTAG (opening the port resets the C6).
+- Protocol: binary v1 + posture/event packets + ASCII commands, see BLE_PROTOCOL.md / FIRMWARE_PLAN.md. Keep firmware and app protocol in sync.
 - Root: `docs/`, `supabase/`, `tools/`, `recordings/` (gitignored), `refimg/`, `blechar/`, `.claude/skills/`, `.vscode/launch.json` (cwd = postura).
 
 ## Stack
@@ -57,7 +59,7 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - (in `postura/`) `flutter run -d linux --dart-define-from-file=env.json` (omit the flag for local-only mode) · `flutter test` (renders all tabs at iPhone/iPad × portrait/landscape × light/dark) · `flutter analyze`
 - Python tools (from the repo root): `python3 -m venv .venv && .venv/bin/pip install bleak pgserver`
   - BLE sniff: `.venv/bin/python -I tools/ble_sniff.py 8`
-  - Pendant commands/stream check (firmware ≥0.2.0): `.venv/bin/python -I tools/pendant.py "INFO?" "BAT?"`
+  - Pendant commands/stream check (firmware ≥0.2.0): `.venv/bin/python -I tools/pendant.py "INFO?" "BAT?"` (first `SmartHealth*` found; `--name SmartHealth-C6` / `SmartHealth-XIAO` to pick)
   - Migration + RLS test: `.venv/bin/python -I tools/test_migration.py`
 
 ## Rules
@@ -65,7 +67,7 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - Every screen must pass `flutter test` at all 4 sizes in both themes (no overflow).
 - Tests that render the app/Settings must override `sensorLinkProvider` with `test/support/fake_sensor_link.dart` (no real BLE in tests). Controller logic tests use plain `test()` (fake-async `testWidgets` can stall on await chains); shrink `SensorController.retryDelay`.
 - Parser changes: keep `test/sensor_parser_test.dart` green — it replays the real captures in `test/fixtures/`.
-- Pendant protocol/config changes: firmware `cfgDefs[]` (posture.cpp) and app `PendantCfg.params` must match; `test/support/fake_pendant.dart` simulates the firmware — update it with the firmware.
+- Pendant protocol/config changes: firmware `cfgDefs[]` (`pendant_core/src/posture.cpp`) and app `PendantCfg.params` must match; `test/support/fake_pendant.dart` simulates the firmware — update it with the firmware.
 - Any DB change = new file in `supabase/migrations/` + extend `supabase/tests/rls_test.sql` + run `tools/test_migration.py`. Record in CLOUD_SYNC.md which migrations are applied to the live project.
 - Raw IMU samples never go to the cloud (see CLOUD_SYNC.md). UI reads from the local DB only.
 - Secrets (Supabase URL/anon key) via `--dart-define-from-file=env.json` (gitignored); never commit service keys.

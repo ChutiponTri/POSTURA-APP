@@ -136,7 +136,7 @@ class ReplyAssembler {
   void reset() => _buf.clear();
 }
 
-/// One tunable pendant parameter. Ranges/defaults mirror `cfgDefs` in XIAO/src/posture.cpp.
+/// One tunable pendant parameter. Ranges/defaults mirror `cfgDefs` in pendant_core/src/posture.cpp (both pendants).
 @immutable
 class CfgParam {
   const CfgParam(this.key, this.label, this.min, this.max, this.def,

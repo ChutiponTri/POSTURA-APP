@@ -1,7 +1,9 @@
 #ifndef _SENSOR_H_
 #define _SENSOR_H_
 
-#include <Arduino.h>
+#include "pendant_port.h"
+#include <stdint.h>
+#include <stddef.h>
 
 // One averaged IMU reading, passed by value through the queue (no shared globals).
 typedef struct {

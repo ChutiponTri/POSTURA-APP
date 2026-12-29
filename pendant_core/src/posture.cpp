@@ -1,10 +1,11 @@
-#include "main.h"
+#include "pendant_board.h"
 #include "posture.h"
 #include "config.h"
 #include "battery.h"
 #include "vibe.h"
 #include "comm.h"
 #include <math.h>
+#include <string.h>
 
 // ---------------------------------------------------------------------------
 // Parameters: single source of truth for ranges/defaults (CFG?, CFG key=value, app presets mirror these).
@@ -190,6 +191,12 @@ static void endEpisode(void) {
   peakDeg = 0;
 }
 
+void postureImuLost(void) {
+  vibrate(0, 0, 0);
+  if (level == ST_SLOUCH) endEpisode();
+  level = ST_GOOD;
+}
+
 static void sendPosturePacket(void) {
   // Posture packet (14 B): 0 type 0x81 | 1-2 seq | 3-4 pitch 0.1° | 5-6 roll 0.1° | 7-8 tilt 0.1° |
   // 9 state | 10 grace left s (255 none) | 11 battery % | 12 flags | 13 alerts this episode
@@ -261,7 +268,7 @@ void postureStep(const Sample &s, float dt) {
       endEpisode();  // corrected (automatic dismissal)
     }
     level = newLevel;
-    live.state = moving ? ST_MOVING : level;
+    live.state = moving ? (uint8_t)ST_MOVING : level;
 
     // 4. grace timer + buzz
     live.graceLeft = 255;
@@ -285,7 +292,11 @@ void postureStep(const Sample &s, float dt) {
     }
   }
 
-  // 5. posture packets to the phone
+  postureTick(dt);
+}
+
+// 5. posture packets to the phone
+void postureTick(float dt) {
   if (V(K_RATE) > 0 && bleConnected()) {
     sinceTx += dt;
     if (sinceTx >= 1.0f / V(K_RATE)) {

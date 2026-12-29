@@ -3,7 +3,6 @@
 #include "sensor.h"
 #include "comm.h"
 #include "config.h"
-#include "battery.h"
 #include "vibe.h"
 
 // Function to Setup The Sensor

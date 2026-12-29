@@ -1,4 +1,4 @@
-#include "main.h"
+#include "pendant_board.h"
 #include "comm.h"
 #include "sensor.h"
 #include "config.h"
@@ -6,11 +6,18 @@
 #include "vibe.h"
 #include "posture.h"
 #include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <ctype.h>
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // ---------------------------------------------------------------------------
 // Pendant -> phone (NUS TX notifications), docs/BLE_PROTOCOL.md:
 //   16 B raw v1 (last byte bit7)  · 14 B posture (byte0 0x81) · 18 B event (byte0 0x82) · ASCII reply lines
-// All binary packets go through one queue so only comm_task calls bleuart.write for them.
+// All binary packets go through one queue so only comm_task writes them to BLE.
 // ---------------------------------------------------------------------------
 typedef struct { uint8_t len; uint8_t d[20]; } TxMsg;
 static QueueHandle_t txQueue;
@@ -28,7 +35,7 @@ void comm_task(void* pvParam) {
   while (1) {
     TxMsg m;
     xQueueReceive(txQueue, &m, portMAX_DELAY);
-    if (bleConnected() && bleuart.notifyEnabled()) bleuart.write(m.d, m.len);
+    if (boardBleReady()) boardBleWrite(m.d, m.len);
   }
 }
 
@@ -54,8 +61,8 @@ void reply(const char *fmt, ...) {
   if (n > (int)sizeof(buf) - 2) n = sizeof(buf) - 2;
   buf[n++] = '\n';
   buf[n] = 0;
-  if (bleConnected() && bleuart.notifyEnabled()) bleuart.write((const uint8_t *)buf, n);
-  Serial.print(buf);  // dropped when no USB host is listening
+  if (boardBleReady()) boardBleWrite((const uint8_t *)buf, n);
+  boardSerialWrite(buf, n);  // dropped when no USB host is listening
 }
 
 static void pushLine(LineBuf &l) {  // caller holds the critical section
@@ -70,7 +77,7 @@ static void pushLine(LineBuf &l) {  // caller holds the critical section
 
 void commandFeed(CmdSource src, const char *data, size_t len, bool endOfMessage) {
   LineBuf &l = lines[src == CMD_SRC_BLE ? 0 : 1];
-  taskENTER_CRITICAL();
+  PORT_ENTER_CRITICAL();
   for (size_t i = 0; i < len; i++) {
     char c = data[i];
     if (c == '\n' || c == '\r') pushLine(l);
@@ -79,14 +86,14 @@ void commandFeed(CmdSource src, const char *data, size_t len, bool endOfMessage)
   if (len > 1) l.burst = true;
   l.lastMs = millis();
   if (endOfMessage) pushLine(l);
-  taskEXIT_CRITICAL();
+  PORT_EXIT_CRITICAL();
 }
 
 static void idleFlush(void) {
   for (auto &l : lines) {
-    taskENTER_CRITICAL();
+    PORT_ENTER_CRITICAL();
     if (l.n > 0 && l.burst && millis() - l.lastMs > 150) pushLine(l);
-    taskEXIT_CRITICAL();
+    PORT_EXIT_CRITICAL();
   }
 }
 
@@ -104,8 +111,8 @@ static void pinName(int8_t pin, char *out, size_t n) {
 static void cmdInfo(void) {
   char vp[8];
   pinName(cfg.vibPin, vp, sizeof(vp));
-  reply("INFO fw=%s hw=xiao-sense name=%s rate=%u stream=%d vibpin=%s imu=%s cal=%d fwd=%d time=%d", FW_VERSION,
-        deviceName, outputHz, streamEnabled ? 1 : 0, vp, imuFault ? "FAIL" : "ok", cfg.calValid, cfg.fwdValid,
+  reply("INFO fw=%s hw=%s name=%s rate=%u stream=%d vibpin=%s imu=%s cal=%d fwd=%d time=%d", FW_VERSION,
+        boardHw(), deviceName, outputHz, streamEnabled ? 1 : 0, vp, imuFault ? "FAIL" : "ok", cfg.calValid, cfg.fwdValid,
         postureTimeSynced() ? 1 : 0);
 }
 
@@ -159,7 +166,7 @@ static void execute(char *line) {
   int argc = 0;
   for (char *tok = strtok(line, " ,\t"); tok && argc < MAXARGS; tok = strtok(NULL, " ,\t")) argv[argc++] = tok;
   if (argc == 0) return;
-  for (int i = 0; i < argc; i++) for (char *p = argv[i]; *p; p++) *p = toupper(*p);
+  for (int i = 0; i < argc; i++) for (char *p = argv[i]; *p; p++) *p = (char)toupper((unsigned char)*p);
   const char *c = argv[0];
 
   if (!strcmp(c, "INFO?") || !strcmp(c, "INFO")) {
@@ -206,7 +213,7 @@ static void execute(char *line) {
     reply("OK ACK");
   } else if (!strcmp(c, "SNOOZE")) {
     int m = argc > 1 ? atoi(argv[1]) : 30;
-    m = constrain(m, 0, 480);
+    m = clampi(m, 0, 480);
     postureSnooze(m);
     reply("OK SNOOZE %d", m);
   } else if (!strcmp(c, "TIME")) {
@@ -239,9 +246,9 @@ static void execute(char *line) {
     int ms = argc > 1 ? atoi(argv[1]) : 300;
     int rep = argc > 2 ? atoi(argv[2]) : 1;
     int duty = argc > 3 ? atoi(argv[3]) : cfg.v[K_PWR];
-    ms = constrain(ms, 0, 2000);
-    rep = constrain(rep, 1, 5);
-    duty = constrain(duty, 10, 100);
+    ms = clampi(ms, 0, 2000);
+    rep = clampi(rep, 1, 5);
+    duty = clampi(duty, 10, 100);
     if (!vibrate(ms, rep, duty, cfg.v[K_OFF])) { reply("ERR VIB no motor pin (use VIBPIN <0-10>)"); return; }
     reply("OK VIB %d %d %d", ms, rep, duty);
   } else if (!strcmp(c, "VIBPIN?") || (!strcmp(c, "VIBPIN") && argc < 2)) {

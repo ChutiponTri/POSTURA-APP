@@ -1,7 +1,9 @@
 #ifndef _COMM_H_
 #define _COMM_H_
 
-#include <Arduino.h>
+#include "pendant_port.h"
+#include <stdint.h>
+#include <stddef.h>
 
 // Function Declaration
 void comm_task(void *pvParam);      // drains the TX queue to BLE notifications

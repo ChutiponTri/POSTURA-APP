@@ -1,0 +1,8 @@
+{
+  "name": "pendant_core",
+  "version": "0.4.0",
+  "description": "Postura pendant shared firmware (posture engine, commands, motor, sensor loop)",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": { "srcDir": "src", "includeDir": "include" }
+}

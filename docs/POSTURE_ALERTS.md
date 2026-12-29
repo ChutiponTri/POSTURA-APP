@@ -2,7 +2,7 @@
 
 Source of requirements: `Postura SRS.docx` §2 "Edge autonomy" (angle, grace timer, vibration run on the MCU and
 work without the phone) and §3 "Configuration writes" (baseline, thresholds, grace periods, vibration patterns
-written to pendant memory). Decision: **D-027**. Implemented in firmware **0.3.0** (`XIAO/src/posture.cpp`) and the
+written to pendant memory). Decision: **D-027**. Implemented in firmware **0.3.0** (`pendant_core/src/posture.cpp`, shared by the XIAO nRF52840 and the ESP32-C6 since 0.4.0) and the
 app (`lib/features/sensor/data/pendant_protocol.dart`, `lib/features/settings/alert_settings_screen.dart`).
 
 ## Pipeline (every IMU sample, 25 Hz)

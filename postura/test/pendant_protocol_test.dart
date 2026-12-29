@@ -7,7 +7,7 @@ import 'package:postura/features/sensor/data/pendant_protocol.dart';
 import 'support/fake_pendant.dart';
 
 void main() {
-  test('posture packet decodes (layout = XIAO posture.cpp sendPosturePacket)', () {
+  test('posture packet decodes (layout = pendant_core posture.cpp sendPosturePacket)', () {
     final d = Uint8List.fromList(FakePendant.postureBytes(
         seq: 513, pitch: 23.4, roll: -5.5, tilt: 24.1, state: 3, grace: 7, battery: 64, flags: 0x31, alerts: 2));
     expect(PostureFrame.matches(d), isTrue);

@@ -1,7 +1,9 @@
 #ifndef _POSTURE_H_
 #define _POSTURE_H_
 
-#include <Arduino.h>
+#include "pendant_port.h"
+#include <stdint.h>
+#include <stddef.h>
 #include "sensor.h"
 
 // Pendant-side posture engine (SRS "edge autonomy", docs/POSTURE_ALERTS.md):
@@ -33,7 +35,9 @@ void postureSnooze(uint16_t minutes);          // 0 = cancel
 void postureSetTime(uint32_t unix);
 bool postureTimeSynced(void);
 uint32_t postureNow(void);                     // unix seconds if synced, else uptime seconds
-void postureBuzzPattern(void);                 // play the configured alert pattern (Settings "Test")
+void postureBuzzPattern(void);
+void postureTick(float dt);                    // posture packets; called by postureStep, or alone while the IMU is down
+void postureImuLost(void);                     // IMU stopped answering: stop the motor, end the episode                 // play the configured alert pattern (Settings "Test")
 
 // Live values for STATE? / packets
 typedef struct {

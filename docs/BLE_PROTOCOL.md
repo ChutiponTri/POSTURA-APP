@@ -6,7 +6,9 @@ Source: nRF Connect screenshots in `blechar/` + live sniff from Ubuntu on 2026-1
 | Board | Adv. name | Address seen | Notes |
 |---|---|---|---|
 | nRF52840 | `SmartHealth-nRF52840` | D5:58:62:EE:37:3B | sniffed OK |
-| ESP32-C6 | `SmartHealth-FullTest` | — | not powered during sniff; TX also has Read |
+| ESP32-C6 | `SmartHealth-FullTest` | — | company firmware, not powered during sniff; TX also has Read |
+| nRF52840, our fw ≥0.2 | `SmartHealth-XIAO-<4 hex>` | D5:58:62:EE:37:3B | INFO `hw=xiao-sense` |
+| ESP32-C6, our fw ≥0.4 | `SmartHealth-C6-<4 hex>` | 10:BD:A3:A0:83:6A | INFO `hw=xiao-esp32c6`; same packets + commands (shared `pendant_core/`); battery unknown (255) unless a divider is fitted |
 
 Both expose **Nordic UART Service (NUS)** only (no standard Battery Service seen):
 - Service `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`

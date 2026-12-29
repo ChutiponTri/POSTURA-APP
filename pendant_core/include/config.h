@@ -1,7 +1,9 @@
 #ifndef _CONFIG_H_
 #define _CONFIG_H_
 
-#include <Arduino.h>
+#include "pendant_port.h"
+#include <stdint.h>
+#include <stddef.h>
 #include "posture.h"
 
 // Settings kept in internal flash (/postura.cfg). Bump CONFIG_MAGIC when the layout changes

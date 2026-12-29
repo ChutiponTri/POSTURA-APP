@@ -1,7 +1,9 @@
 #ifndef _VIBE_H_
 #define _VIBE_H_
 
-#include <Arduino.h>
+#include "pendant_port.h"
+#include <stdint.h>
+#include <stddef.h>
 
 // Function Declaration
 void vibe_task(void *pvParam);

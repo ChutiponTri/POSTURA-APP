@@ -1,10 +1,5 @@
-#include "main.h"
+#include "pendant_board.h"
 #include "battery.h"
-
-// XIAO nRF52840: VBAT -> 1M/510k divider -> P0.31 (PIN_VBAT), divider enabled by P0.14 (VBAT_ENABLE) LOW.
-// Seeed: keep P0.14 LOW, otherwise P0.31 can see the full battery voltage.
-// BQ25100 ~CHG on P0.17 (D23): LOW = charging.
-#define PIN_CHG 23
 
 volatile uint8_t batteryPct = 255;
 volatile uint16_t batteryMv = 0;
@@ -28,20 +23,12 @@ static uint8_t mvToPct(uint16_t mv) {
   return 0;
 }
 
-void batteryInit(void) {
-  pinMode(VBAT_ENABLE, OUTPUT);
-  digitalWrite(VBAT_ENABLE, LOW);
-  pinMode(PIN_CHG, INPUT_PULLUP);
-  analogReadResolution(12);  // default reference 3.6 V
-}
-
 void batteryUpdate(void) {
-  uint32_t sum = 0;
-  for (int i = 0; i < 16; i++) sum += analogRead(PIN_VBAT);
-  float adcMv = (sum / 16.0f) * 3600.0f / 4095.0f;
-  uint16_t mv = (uint16_t)(adcMv * 1510.0f / 510.0f);
+  uint16_t mv = 0;
+  bool chg = false;
+  boardBatteryRead(&mv, &chg);
   batteryMv = mv;
-  batteryCharging = digitalRead(PIN_CHG) == LOW;
-  // < 2.5 V = no battery / bad contact; report unknown instead of 0 %.
+  batteryCharging = chg;
+  // < 2.5 V = no battery / bad contact / not measurable; report unknown instead of 0 %.
   batteryPct = mv < 2500 ? 255 : mvToPct(mv);
 }

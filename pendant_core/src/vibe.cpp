@@ -1,4 +1,4 @@
-#include "main.h"
+#include "pendant_board.h"
 #include "vibe.h"
 #include "config.h"
 #include "comm.h"
@@ -18,22 +18,9 @@ static volatile bool busy = false;
 bool vibeBusy(void) { return busy; }
 
 // Off = gate driven LOW (AO3400A off). On = driven HIGH. Pins no longer used go back to high-Z.
-static void pinOff(int8_t pin) {
-  if (pin < 0) return;
-  pinMode(pin, OUTPUT);
-  digitalWrite(pin, LOW);
-}
-
-static void pinRelease(int8_t pin) {
-  if (pin < 0) return;
-  digitalWrite(pin, LOW);
-  pinMode(pin, INPUT);
-}
-
-static void pinOn(int8_t pin) {
-  pinMode(pin, OUTPUT);
-  digitalWrite(pin, HIGH);
-}
+static void pinOff(int8_t pin) { if (pin >= 0) boardPinOff(pin); }
+static void pinRelease(int8_t pin) { if (pin >= 0) boardPinRelease(pin); }
+static void pinOn(int8_t pin) { boardPinOn(pin); }
 
 void vibeSetPin(int8_t pin) {
   vibrate(0, 0, 0);
@@ -101,11 +88,12 @@ void vibe_task(void *pvParam) {
 }
 
 // Finds the motor pin: pulses each header pin HIGH for 400 ms, announcing it first.
-// Only header pins D0..D10 (IMU, battery and LEDs are on internal pins and are never touched).
+// Only header pins D0..D10 the board allows (never the I2C pins of an external IMU).
 void vibeScan(void) {
   int8_t keep = vibPin;
   vibeSetPin(-1);
   for (int8_t pin = 0; pin <= 10; pin++) {
+    if (!boardPinScannable(pin)) { reply("VIBSCAN D%d skipped (in use)", pin); continue; }
     reply("VIBSCAN D%d", pin);
     vTaskDelay(pdMS_TO_TICKS(800));  // time to read the line before it buzzes
     pinOn(pin);

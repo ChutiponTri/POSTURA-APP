@@ -5,7 +5,7 @@
   .venv/bin/python -I tools/pendant.py VIBSCAN         # buzz D0..D10 one by one (~25 s) to find the motor pin
   .venv/bin/python -I tools/pendant.py "VIBPIN 3" "VIB 300 2"
 
-Options: --name PREFIX (default SmartHealth-XIAO), --secs N (stream time after commands).
+Options: --name PREFIX (default SmartHealth = first pendant found; SmartHealth-XIAO / SmartHealth-C6 to pick a board), --secs N (stream time after commands).
 Commands: see docs/BLE_PROTOCOL.md ("Commands"); posture/alert parameters: docs/POSTURE_ALERTS.md.
   .venv/bin/python -I tools/pendant.py CAL "CFG slouch=15 grace=5" --secs 30   # then slouch and watch EVENTs
 """
@@ -42,7 +42,7 @@ def decode_v1(d: bytes):
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("commands", nargs="*")
-    ap.add_argument("--name", default="SmartHealth-XIAO")
+    ap.add_argument("--name", default="SmartHealth")
     ap.add_argument("--secs", type=float, default=None)
     a = ap.parse_args()
     secs = a.secs if a.secs is not None else (3 if a.commands else 10)
