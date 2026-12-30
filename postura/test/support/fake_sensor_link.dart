@@ -16,6 +16,9 @@ class FakeSensorLink implements SensorLink {
   int failNextConnects = 0;
   bool scanning = false;
 
+  /// Devices the OS cache forgot (like BlueZ "not available"): connect fails until a scan sees them.
+  final forgotten = <String>{};
+
   @override
   Future<RadioState> radioState() async => radio;
   @override
@@ -28,7 +31,15 @@ class FakeSensorLink implements SensorLink {
   }
 
   @override
-  Future<void> startScan() async => scanning = true;
+  Future<void> startScan() async {
+    scanning = true;
+    for (final id in forgotten.toList()) {
+      scheduleMicrotask(() {
+        forgotten.remove(id);
+        scanCtl.add(FoundSensor(id: id, name: 'SmartHealth-XIAO-TEST', rssi: -60));
+      });
+    }
+  }
   @override
   Future<void> stopScan() async => scanning = false;
   @override
@@ -37,6 +48,7 @@ class FakeSensorLink implements SensorLink {
   @override
   Future<void> connect(String id, {Duration timeout = const Duration(seconds: 15)}) async {
     connectCalls++;
+    if (forgotten.contains(id)) throw StateError('Device $id not available');
     if (failNextConnects > 0) {
       failNextConnects--;
       throw TimeoutException('fake timeout');

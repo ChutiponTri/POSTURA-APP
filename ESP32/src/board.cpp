@@ -5,9 +5,12 @@
 #include "comm.h"
 #include "vibe.h"
 #include "ble_nus.h"
+#include "config.h"
+#include <stdlib.h>
 
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/usb_serial_jtag.h"
@@ -83,8 +86,10 @@ void boardPinRelease(int8_t d) {
   outputMask &= ~(1u << d);
 }
 
+static int8_t batteryDPin(void);
+
 bool boardPinScannable(int8_t d) {
-  return d >= 0 && d <= 10 && d != PIN_SDA && d != PIN_SCL && d != BAT_ADC_DPIN;
+  return d >= 0 && d <= 10 && d != PIN_SDA && d != PIN_SCL && d != batteryDPin();
 }
 
 // --- USB serial (USB-Serial-JTAG) ----------------------------------------------
@@ -175,46 +180,85 @@ bool boardImuRead(float acc[3], float gyro[3]) {
 }
 
 // --- Battery ---------------------------------------------------------------------------
-// No on-board VBAT divider on the XIAO ESP32-C6 and no charge-status pin: battery % stays "unknown"
-// unless a divider (BAT+ -> 200k -> D0 -> 200k -> GND) is fitted and BAT_ADC_DPIN is set in platformio.ini.
-#if BAT_ADC_DPIN >= 0
+// No on-board VBAT divider on the XIAO ESP32-C6 and no charge-status pin: battery % stays "unknown" unless a
+// divider (BAT+ -> 200k -> Dn -> 200k -> GND, n = 0..2) is fitted and selected with "BATPIN <n>" (saved) or
+// -DBAT_ADC_DPIN=n. "ADC?" shows the voltage on D0..D2 to find it.
 static adc_oneshot_unit_handle_t adc = NULL;
 static adc_cali_handle_t adcCali = NULL;
-static adc_channel_t adcChan;
-#endif
+static uint8_t adcChanReady = 0;  // bit per D pin configured for ADC
 
-void boardBatteryRead(uint16_t *mv, bool *charging) {
-  *charging = false;
-  *mv = 0;
-#if BAT_ADC_DPIN >= 0
+static int8_t batteryDPin(void) { return cfg.batPin ? (int8_t)(cfg.batPin - 1) : (int8_t)BAT_ADC_DPIN; }
+static bool adcCapable(int8_t d) { return d >= 0 && d <= 2; }  // D0..D2 = GPIO0..2 = ADC1 channels 0..2
+
+// Millivolts at the pin (calibrated), -1 on error. Pin becomes analog input.
+static int adcPinMv(int8_t d) {
+  if (!adcCapable(d) || d == cfg.vibPin) return -1;
   if (!adc) {
-    adc_unit_t unit;
-    if (adc_oneshot_io_to_channel(D_GPIO[BAT_ADC_DPIN], &unit, &adcChan) != ESP_OK) return;
     adc_oneshot_unit_init_cfg_t uc;
     memset(&uc, 0, sizeof(uc));
-    uc.unit_id = unit;
-    if (adc_oneshot_new_unit(&uc, &adc) != ESP_OK) { adc = NULL; return; }
-    adc_oneshot_chan_cfg_t cc;
-    memset(&cc, 0, sizeof(cc));
-    cc.atten = ADC_ATTEN_DB_12;
-    cc.bitwidth = ADC_BITWIDTH_DEFAULT;
-    adc_oneshot_config_channel(adc, adcChan, &cc);
+    uc.unit_id = ADC_UNIT_1;
+    if (adc_oneshot_new_unit(&uc, &adc) != ESP_OK) { adc = NULL; return -1; }
     adc_cali_curve_fitting_config_t cal;
     memset(&cal, 0, sizeof(cal));
-    cal.unit_id = unit;
-    cal.chan = adcChan;
+    cal.unit_id = ADC_UNIT_1;
     cal.atten = ADC_ATTEN_DB_12;
     cal.bitwidth = ADC_BITWIDTH_DEFAULT;
     if (adc_cali_create_scheme_curve_fitting(&cal, &adcCali) != ESP_OK) adcCali = NULL;
   }
+  adc_channel_t ch = (adc_channel_t)d;
+  if (!(adcChanReady & (1u << d))) {
+    adc_oneshot_chan_cfg_t cc;
+    memset(&cc, 0, sizeof(cc));
+    cc.atten = ADC_ATTEN_DB_12;
+    cc.bitwidth = ADC_BITWIDTH_DEFAULT;
+    if (adc_oneshot_config_channel(adc, ch, &cc) != ESP_OK) return -1;
+    adcChanReady |= 1u << d;
+  }
   int sum = 0, n = 0;
   for (int i = 0; i < 16; i++) {
     int raw, v;
-    if (adc_oneshot_read(adc, adcChan, &raw) != ESP_OK) continue;
+    if (adc_oneshot_read(adc, ch, &raw) != ESP_OK) continue;
     if (adcCali && adc_cali_raw_to_voltage(adcCali, raw, &v) == ESP_OK) { sum += v; n++; }
   }
-  if (n) *mv = (uint16_t)(sum / n * BAT_DIVIDER);
-#endif
+  return n ? sum / n : -1;
+}
+
+void boardBatteryRead(uint16_t *mv, bool *charging) {
+  *charging = false;  // no charge-status pin on this board
+  *mv = 0;
+  int8_t d = batteryDPin();
+  if (d < 0) return;
+  int v = adcPinMv(d);
+  if (v > 0) *mv = (uint16_t)(v * BAT_DIVIDER);
+}
+
+bool boardCommand(int argc, char **argv) {
+  const char *c = argv[0];
+  if (!strcmp(c, "ADC?") || !strcmp(c, "ADC")) {
+    // battery divider 1:2 -> a pin near 1800-2100 mV = BAT+ / 2 (Li-Po 3.6-4.2 V)
+    reply("ADC D0=%d D1=%d D2=%d mV (divider 1:2 -> pin ~1800-2100 = battery) batpin=%d", adcPinMv(0), adcPinMv(1),
+          adcPinMv(2), batteryDPin());
+    return true;
+  }
+  if (!strcmp(c, "BATPIN?") || (!strcmp(c, "BATPIN") && argc < 2)) {
+    int8_t d = batteryDPin();
+    if (d < 0) reply("BATPIN NONE");
+    else reply("BATPIN D%d", d);
+    return true;
+  }
+  if (!strcmp(c, "BATPIN")) {
+    const char *a = argv[1];
+    if (a[0] == 'D') a++;
+    int d = !strcmp(argv[1], "NONE") ? -1 : (isdigit((unsigned char)a[0]) ? atoi(a) : -2);
+    if (d < -1 || (d >= 0 && !adcCapable((int8_t)d)) || d == cfg.vibPin) { reply("ERR BATPIN 0-2|NONE (ADC pins D0..D2)"); return true; }
+    cfg.batPin = d < 0 ? 0 : (uint8_t)(d + 1);
+    bool saved = configSave();
+    batteryUpdate();
+    reply("OK BATPIN %s mv=%u pct=%d%s", argv[1], batteryMv, batteryPct == 255 ? -1 : batteryPct,
+          saved ? "" : " (not saved)");
+    return true;
+  }
+  return false;
 }
 
 // --- Settings blob in NVS ----------------------------------------------------------------

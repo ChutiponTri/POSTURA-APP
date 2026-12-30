@@ -86,3 +86,5 @@ void boardPinOn(int8_t d) { pinMode(d, OUTPUT); digitalWrite(d, HIGH); }
 void boardPinOff(int8_t d) { pinMode(d, OUTPUT); digitalWrite(d, LOW); }
 void boardPinRelease(int8_t d) { digitalWrite(d, LOW); pinMode(d, INPUT); }
 bool boardPinScannable(int8_t d) { return d >= 0 && d <= 10; }  // IMU/battery/LEDs are on internal pins
+
+bool boardCommand(int argc, char **argv) { (void)argc; (void)argv; return false; }  // none on this board

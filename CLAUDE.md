@@ -9,6 +9,7 @@
 6. `docs/FIRMWARE_PLAN.md` — XIAO firmware: hardware pins, what was changed (F-status table), test steps
 7. `docs/POSTURE_ALERTS.md` — pendant posture engine + thresholds/presets (app-tunable via BLE `CFG`)
 8. `docs/SRS_PLAN.md` — `Postura SRS.docx` requirements → status + work order + open inputs
+9. `docs/HISTORY.md` — local history DB, how score/trends/smart warning/coach are computed, SRS interpretations
 
 **At the end of a work session (or after any decision), update** `docs/PROGRESS.md`
 (checkboxes + a dated session-log entry) and `docs/DECISIONS.md`. Dates are absolute (YYYY-MM-DD).
@@ -33,7 +34,7 @@
 Flutter 3.38 / Dart 3.10 · flutter_riverpod 3 · go_router (StatefulShellRoute) · flex_color_scheme 8 · shared_preferences.
 supabase_flutter 2.18 (cloud + auth, publishableKey).
 universal_ble 3.5 (BLE, BSD-3, works on Linux/BlueZ — **not** flutter_blue_plus, see D-023) · path_provider.
-Planned: drift (local SQLite), flutter_local_notifications.
+drift 2.31 + drift_flutter (local SQLite history; codegen: `dart run build_runner build --delete-conflicting-outputs --force-jit` — AOT fails with "build hooks"). Planned: flutter_local_notifications.
 
 **Supabase work:** load the project skills `supabase` and `supabase-postgres-best-practices` (in `.claude/skills/`) first.
 Schema lives in `supabase/migrations/`; test any change with `tools/test_migration.py` (throwaway Postgres + RLS tests in `supabase/tests/`).
@@ -53,7 +54,9 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 - `features/sensor/` – `data/` (ImuSample, SensorParser for legacy ASCII + binary v1, SensorLink seam over universal_ble), SensorController (scan/connect/auto-reconnect/remember device, 10 Hz UI state, 30 s history), SensorCard + scan sheet (Settings), SensorDebugScreen `/settings/sensor` (live values, chart, raw packets, CSV), CsvRecorder
 - `features/sensor/data/pendant_protocol.dart` – posture (0x81)/event (0x82) packets, ReplyAssembler, `PendantCfg` (params mirror XIAO `cfgDefs[]`, presets, validation, CFG command builder); SensorController.command()/applyConfig()/calibrate()/testBuzz() + handshake (TIME, INFO?, CFG?) on connect
 - `features/settings/alert_settings_screen.dart` – `/settings/alerts` thresholds/presets/vibration (Save to pendant)
-- `features/{dashboard,trends,coach,settings}/` – screens (dashboard/trends/coach still demo data)
+- `features/history/` – `data/history_db.dart` (Drift: hour_buckets, pendant_events, sessions, reflections; `historyDbProvider`), `history_repository.dart` (addStats → sessions + hour buckets, events, queries, CSV; `clockProvider`), `pendant_recorder.dart` (STATS? every 60 s, LOG?/LOG ACK, live events; started by AppShell), `history_math.dart` (D-030 score, hour split), `insights.dart` (rule-based coach, smart-warning hours), `history_providers.dart`, `export.dart`
+- `features/profile/persona.dart` – persona (birth year, sex, occupation) → prefs + `profiles`
+- `features/{dashboard,trends,coach,settings}/` – screens on real data from the history DB + live pendant state
 
 ## Commands
 - (in `postura/`) `flutter run -d linux --dart-define-from-file=env.json` (omit the flag for local-only mode) · `flutter test` (renders all tabs at iPhone/iPad × portrait/landscape × light/dark) · `flutter analyze`
@@ -65,7 +68,8 @@ Schema lives in `supabase/migrations/`; test any change with `tools/test_migrati
 ## Rules
 - Use `context.postureColors` / `Theme.of(context).colorScheme` — never hard-code colours in widgets.
 - Every screen must pass `flutter test` at all 4 sizes in both themes (no overflow).
-- Tests that render the app/Settings must override `sensorLinkProvider` with `test/support/fake_sensor_link.dart` (no real BLE in tests). Controller logic tests use plain `test()` (fake-async `testWidgets` can stall on await chains); shrink `SensorController.retryDelay`.
+- Dialogs: close with the `showDialog` builder's own context (or from inside the dialog widget), never the screen's context — screens sit in a tab's nested navigator, dialogs on the root one (`'!_debugLocked'` crash otherwise).
+- Tests that render the app/Settings must override `sensorLinkProvider` with `test/support/fake_sensor_link.dart` (no real BLE in tests) **and** `historyDbProvider` with `testHistoryDb()` from `test/support/test_db.dart` (in-memory, system libsqlite3.so.0). Fixed dates via `clockProvider`. Widget tests touching the DB alternate `tester.runAsync` and `pump` (see `test/history_test.dart`). Controller logic tests use plain `test()` (fake-async `testWidgets` can stall on await chains); shrink `SensorController.retryDelay`.
 - Parser changes: keep `test/sensor_parser_test.dart` green — it replays the real captures in `test/fixtures/`.
 - Pendant protocol/config changes: firmware `cfgDefs[]` (`pendant_core/src/posture.cpp`) and app `PendantCfg.params` must match; `test/support/fake_pendant.dart` simulates the firmware — update it with the firmware.
 - Any DB change = new file in `supabase/migrations/` + extend `supabase/tests/rls_test.sql` + run `tools/test_migration.py`. Record in CLOUD_SYNC.md which migrations are applied to the live project.

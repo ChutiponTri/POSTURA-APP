@@ -8,6 +8,8 @@
 #include "vibe.h"
 
 #include "nvs_flash.h"
+#include "esp_pm.h"
+#include "esp_log.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 
@@ -29,10 +31,21 @@ static void serialInit(void) {
   usb_serial_jtag_vfs_use_driver();  // logs + replies share the driver; output is dropped without a USB host
 }
 
+// Auto light sleep: the chip sleeps between IMU reads / BLE events (sdkconfig.defaults "Power").
+static void powerInit(void) {
+  esp_pm_config_t pm = {};
+  pm.max_freq_mhz = 160;
+  pm.min_freq_mhz = 40;
+  pm.light_sleep_enable = true;
+  esp_err_t e = esp_pm_configure(&pm);
+  if (e != ESP_OK) ESP_LOGW("pm", "power management off (%d)", e);
+}
+
 extern "C" void app_main(void) {
   boardSafeState();  // motor gate LOW before anything else (doc-esp32)
   nvsInit();
   serialInit();
+  powerInit();
   configLoad();
   if (cfg.vibPin >= 0) boardPinOff(cfg.vibPin);
   comm_init();

@@ -226,7 +226,8 @@ void ble_nus_write(const uint8_t *data, size_t len) {
       struct os_mbuf *om = ble_hs_mbuf_from_flat(data, n);
       int rc = om ? ble_gatts_notify_custom(ch, txHandle, om) : BLE_HS_ENOMEM;
       if (rc == 0) break;
-      if (rc != BLE_HS_ENOMEM) return;
+      if (rc != BLE_HS_ENOMEM) { ESP_LOGW(TAG, "notify rc=%d len=%u", rc, (unsigned)n); return; }
+      if (tries == 19) ESP_LOGW(TAG, "notify dropped (no mbufs) len=%u", (unsigned)n);
       vTaskDelay(pdMS_TO_TICKS(5));
     }
     data += n;

@@ -87,11 +87,11 @@ model "XIAO nRF52840 Sense", firmware rev = FW_VERSION. BAS = measured battery %
 | 9 | state 0 NOCAL · 1 GOOD · 2 WARN · 3 SLOUCH · 4 MOVING |
 | 10 | seconds until next buzz (255 = none pending) |
 | 11 | battery % (255 unknown) |
-| 12 | flags: bit0 charging · bit1 motor on · bit2 IMU fault · bit3 snoozed · bit4 alerts enabled · bit5 forward calibrated · bit6 time synced |
+| 12 | flags: bit0 charging · bit1 motor on · bit2 IMU fault · bit3 snoozed · bit4 alerts enabled · bit5 forward calibrated · bit6 time synced · bit7 low battery (≤ 15 %, fw 0.4.1) |
 | 13 | buzzes in the current episode |
 
 ### Event packet (fw 0.3.0+, 18 B)
-0 type **0x82** · 1–2 id u16 · 3–6 time u32 (unix s if synced, else uptime s) · 7 kind (1 ALERT, 2 END, 3 ACK, 4 SNOOZE) ·
+0 type **0x82** · 1–2 id u16 · 3–6 time u32 (unix s if synced, else uptime s) · 7 kind (1 ALERT, 2 END, 3 ACK, 4 SNOOZE, 5 LOWBAT = battery % in byte 8, fw 0.4.1) ·
 8 alert # / alerts in episode · 9–10 episode duration s · 11–12 peak angle 0.1° · 13 flags (bit0 time synced, bit1 dismissed) ·
 14–15 reaction s first buzz → corrected (0xFFFF n/a) · 16 battery % · 17 state.
 Packet type is unambiguous: 14 B + 0x81 / 16 B + bit7 of byte 15 (raw v1) / 18 B + 0x82 / anything else = ASCII.
@@ -106,6 +106,7 @@ bit7, may be split over notifications). Same commands over USB serial (`pio devi
 | `INFO?` | `INFO fw=0.3.0 hw=xiao-sense name=… rate=25 stream=1 vibpin=D7 imu=ok cal=1 fwd=0 time=1` | |
 | `BAT?` | `BAT mv=3912 pct=71 chg=1` | pct -1 = no battery (<2.5 V) |
 | `STATE?` | `STATE SLOUCH pitch=24.1 roll=0.0 tilt=24.1 grace=3 alerts=0 snoozed=0 en=1` | |
+| `STATS?` | `STATS up=… good=… warn=… slouch=… moving=… nocal=… episodes=… alerts=… acks=… score=… bat0=… bat=…` | session since power-on (s per state, D-030 score, -1 = no data); `STATS RESET` (fw 0.4.1) |
 | `CFG?` | `CFG en=1 warn=10 …` (2 lines) then `OK CFG?` | |
 | `CFG k=v [k=v…]` | `OK CFG` / `ERR CFG …` | all-or-nothing, saved in flash |
 | `CFG RESET`, `CFG HELP` | | defaults / list keys with ranges |
@@ -119,6 +120,8 @@ bit7, may be split over notifications). Same commands over USB serial (`pio devi
 | `RATE 25\|50` | `OK RATE 25` | raw v1 rate |
 | `VIB <ms> [repeat] [duty%]` | `OK VIB 300 1 100` | manual buzz (caps ≤2 s, ≤5); `VIB 0` stops |
 | `VIBPIN <0-10>\|NONE`, `VIBPIN?` | `OK VIBPIN 7` | motor pin (default D7 per doc-nrf), saved |
+| `ADC?` (C6 only) | `ADC D0=… D1=… D2=… mV … batpin=…` | find a battery divider: a pin at ~1800–2100 mV = BAT+/2 |
+| `BATPIN <0-2>\|NONE`, `BATPIN?` (C6 only) | `OK BATPIN 0 mv=3950 pct=72` | battery divider pin, saved (Config byte `batPin`) |
 | `VIBSCAN` | `VIBSCAN D0` … `OK VIBSCAN done` | pulses D0..D10, 0.4 s each |
 Removed in 0.3.0: `ALERT …`, `VIBDUTY` (replaced by `CFG en/slouch/grace/pwr…`).
 

@@ -1,31 +1,90 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/page_body.dart';
+import '../history/export.dart';
+import '../history/history_math.dart';
+import '../history/history_providers.dart';
+import '../history/history_repository.dart';
+import '../history/insights.dart';
 
 enum TrendRange { day, week, month }
 
-// Placeholder hourly scores 8 AM..10 PM (phase 3 replaces with local DB data).
-const _demoHourly = [
-  62, 66, 70, 74, 80, 76, 70, 52, 30, 26, 22, 28, 24, 34, 40, 46, 64, 68, 72, 76
-];
-const _spikeStart = 8, _spikeEnd = 15; // indices flagged as slouch spike
+/// Hours/days scoring below this are highlighted as slouch spikes.
+const _spikeScore = 60;
 
-class TrendsScreen extends StatefulWidget {
+class TrendsScreen extends ConsumerStatefulWidget {
   const TrendsScreen({super.key});
 
   @override
-  State<TrendsScreen> createState() => _TrendsScreenState();
+  ConsumerState<TrendsScreen> createState() => _TrendsScreenState();
 }
 
-class _TrendsScreenState extends State<TrendsScreen> {
+class _TrendsScreenState extends ConsumerState<TrendsScreen> {
   TrendRange _range = TrendRange.day;
+  bool _allSessions = false;
+
+  int get _days => switch (_range) { TrendRange.day => 1, TrendRange.week => 7, TrendRange.month => 30 };
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final pc = context.postureColors;
+    final now = ref.watch(clockProvider)();
+    final all = ref.watch(trendDaysProvider(_days)).value; // previous period + this period
+    final current = all?.sublist(all.length - _days);
+    final previous = all?.sublist(0, all.length - _days);
+
+    // bars: hours of today, or days of the range
+    final List<int?> bars;
+    final List<String> labels;
+    if (_range == TrendRange.day) {
+      final today = current?.last;
+      bars = [for (var h = 0; h < 24; h++) today?.hours[h].score];
+      labels = ['12 AM', '6 AM', '12 PM', '6 PM', '11 PM'];
+    } else {
+      bars = [for (final d in current ?? const <DayStats>[]) d.score];
+      labels = _range == TrendRange.week
+          ? [for (final d in current ?? const <DayStats>[]) const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.day.weekday - 1]]
+          : [
+              for (var i = 0; i < (current?.length ?? 0); i += 7) '${current![i].day.day}/${current[i].day.month}',
+            ];
+    }
+    final hasData = bars.any((b) => b != null);
+    final spike = bars.any((b) => b != null && b < _spikeScore);
+
+    final avg = current == null ? null : averageScore(current);
+    final prevAvg = previous == null ? null : averageScore(previous);
+    final episodes = current?.fold<int>(0, (a, d) => a + d.episodes) ?? 0;
+    final from = DateTime(now.year, now.month, now.day - (_days - 1));
+    final sessions = (ref.watch(recentSessionsProvider).value ?? const <SessionSummary>[])
+        .where((s) => !s.end.isBefore(from))
+        .toList();
+    final reflections = ref.watch(recentReflectionsProvider(30)).value ?? const [];
+    final factorCount = <String, int>{};
+    for (final r in reflections) {
+      if (r.day.compareTo(dayKey(from)) < 0) continue;
+      for (final f in r.factors.split(',').where((f) => f.isNotEmpty)) {
+        factorCount[f] = (factorCount[f] ?? 0) + 1;
+      }
+    }
+    final topFactor = factorCount.isEmpty
+        ? null
+        : (factorCount.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).first.key;
+
+    final avgLabel = switch (_range) {
+      TrendRange.day => 'Today',
+      TrendRange.week => 'Weekly Average',
+      TrendRange.month => '30-Day Average',
+    };
+    final vsLabel = switch (_range) {
+      TrendRange.day => 'vs yesterday',
+      TrendRange.week => 'vs last week',
+      TrendRange.month => 'vs previous 30 days',
+    };
+    final shown = _allSessions ? sessions : sessions.take(4).toList();
 
     return PageBody(
       title: 'Posture Trends',
@@ -53,36 +112,27 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('Performance Hourly',
-                      style: text.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700)),
-                  Chip(
-                    avatar: Icon(Icons.circle, size: 10, color: pc.bad),
-                    label: const Text('SLOUCH SPIKE DETECTED'),
-                    labelStyle: text.labelSmall
-                        ?.copyWith(color: pc.bad, fontWeight: FontWeight.w700),
-                    side: BorderSide(color: pc.bad.withValues(alpha: 0.5)),
-                    backgroundColor: pc.bad.withValues(alpha: 0.12),
-                  ),
+                  Text(_range == TrendRange.day ? 'Performance Hourly' : 'Performance Daily',
+                      style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  if (hasData)
+                    Chip(
+                      avatar: Icon(Icons.circle, size: 10, color: spike ? pc.bad : pc.good),
+                      label: Text(spike ? 'SLOUCH SPIKE DETECTED' : 'NO SLOUCH SPIKES'),
+                      labelStyle: text.labelSmall
+                          ?.copyWith(color: spike ? pc.bad : pc.good, fontWeight: FontWeight.w700),
+                      side: BorderSide(color: (spike ? pc.bad : pc.good).withValues(alpha: 0.5)),
+                      backgroundColor: (spike ? pc.bad : pc.good).withValues(alpha: 0.12),
+                    ),
                 ],
               ),
-              Text('Continuous monitoring enabled', style: text.labelLarge),
+              Text(hasData ? 'Score per ${_range == TrendRange.day ? 'hour' : 'day'} (goal $kScoreGoal)' : 'No data yet',
+                  style: text.labelLarge),
               const SizedBox(height: 16),
-              SizedBox(
-                height: 220,
-                child: _BarChart(
-                  values: _demoHourly,
-                  highlightFrom: _spikeStart,
-                  highlightTo: _spikeEnd,
-                ),
-              ),
+              SizedBox(height: 200, child: _BarChart(values: bars)),
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (final l in ['9 AM', '12 PM', '3 PM', '6 PM', '9 PM'])
-                    Text(l, style: text.labelMedium),
-                ],
+                children: [for (final l in labels) Text(l, style: text.labelMedium)],
               ),
             ],
           ),
@@ -95,17 +145,22 @@ class _TrendsScreenState extends State<TrendsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Caption('Weekly Average'),
+                  Caption(avgLabel),
                   const SizedBox(height: 8),
-                  Text('79%',
-                      style: text.displayMedium?.copyWith(
-                          color: scheme.primary, fontWeight: FontWeight.w800)),
-                  Row(children: [
-                    Icon(Icons.trending_up, color: scheme.primary),
-                    const SizedBox(width: 6),
-                    Text('+4% vs last week',
-                        style: text.titleSmall?.copyWith(color: scheme.primary)),
-                  ]),
+                  Text(avg == null ? '—' : '$avg',
+                      style: text.displayMedium?.copyWith(color: scheme.primary, fontWeight: FontWeight.w800)),
+                  if (avg != null && prevAvg != null)
+                    Row(children: [
+                      Icon(avg >= prevAvg ? Icons.trending_up : Icons.trending_down,
+                          color: avg >= prevAvg ? scheme.primary : pc.bad),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text('${avg - prevAvg >= 0 ? '+' : ''}${avg - prevAvg} $vsLabel',
+                            style: text.titleSmall?.copyWith(color: avg >= prevAvg ? scheme.primary : pc.bad)),
+                      ),
+                    ])
+                  else
+                    Text('$episodes slouch episode${episodes == 1 ? '' : 's'}', style: text.titleSmall),
                 ],
               ),
             ),
@@ -115,13 +170,13 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 children: [
                   const Caption('Most Frequent Factor'),
                   const SizedBox(height: 12),
-                  Chip(
-                    avatar: Icon(Icons.desktop_windows_outlined,
-                        color: scheme.primary),
-                    label: const Text('Desk Working'),
-                  ),
+                  if (topFactor != null)
+                    Chip(avatar: Icon(Icons.label_outline, color: scheme.primary), label: Text(topFactor))
+                  else
+                    Text('Add a daily reflection in Coach', style: text.bodyMedium),
                   const SizedBox(height: 8),
-                  Text('Late Afternoon Fatigue', style: text.titleMedium),
+                  Text('$episodes slouch episode${episodes == 1 ? '' : 's'} in this period',
+                      style: text.titleMedium),
                 ],
               ),
             ),
@@ -130,22 +185,39 @@ class _TrendsScreenState extends State<TrendsScreen> {
         const SizedBox(height: 24),
         Row(children: [
           Expanded(
-            child: Text('Session Log',
-                style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+            child: Text('Session Log', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
           ),
-          TextButton(onPressed: () {}, child: const Text('View All')),
+          if (sessions.length > 4)
+            TextButton(
+              onPressed: () => setState(() => _allSessions = !_allSessions),
+              child: Text(_allSessions ? 'Show less' : 'View All'),
+            ),
         ]),
         const SizedBox(height: 8),
-        ResponsiveGrid(
-          maxColumns: 2,
-          children: [
-            _SessionTile(Icons.light_mode_outlined, 'Morning Work Session',
-                '3h 15m', 88, pc.good),
-            _SessionTile(Icons.coffee_outlined, 'Post-Lunch Focus', '1h 45m',
-                64, pc.bad),
-            _SessionTile(Icons.fitness_center, 'Evening Mobility', '45m', 92,
-                pc.good),
-          ],
+        if (sessions.isEmpty)
+          Text('No pendant sessions in this period. A session runs from switching the pendant on to off.',
+              style: text.bodyMedium)
+        else
+          ResponsiveGrid(
+            maxColumns: 2,
+            children: [for (final s in shown) _SessionTile(s)],
+          ),
+        const SizedBox(height: 24),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                final path = await exportHistoryCsv(ref.read(historyRepositoryProvider));
+                messenger.showSnackBar(SnackBar(content: Text('Exported CSV files to $path')));
+              } catch (e) {
+                messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+              }
+            },
+            icon: const Icon(Icons.file_download_outlined),
+            label: const Text('Export data (CSV / Excel)'),
+          ),
         ),
       ],
     );
@@ -153,39 +225,34 @@ class _TrendsScreenState extends State<TrendsScreen> {
 }
 
 class _BarChart extends StatelessWidget {
-  const _BarChart({
-    required this.values,
-    required this.highlightFrom,
-    required this.highlightTo,
-  });
+  const _BarChart({required this.values});
 
-  final List<int> values;
-  final int highlightFrom;
-  final int highlightTo;
+  /// Score 0..100 per bar; null = no data.
+  final List<int?> values;
 
   @override
   Widget build(BuildContext context) {
     final pc = context.postureColors;
-    final normal = pc.good.withValues(alpha: 0.35);
     return LayoutBuilder(builder: (context, c) {
-      final gap = c.maxWidth / values.length * 0.25;
+      final gap = values.isEmpty ? 0.0 : c.maxWidth / values.length * 0.25;
       return Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          for (var i = 0; i < values.length; i++)
+          for (final v in values)
             Expanded(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: gap / 2),
                 child: FractionallySizedBox(
-                  heightFactor: values[i] / 100,
+                  heightFactor: v == null ? 0.03 : (v / 100).clamp(0.03, 1.0),
                   alignment: Alignment.bottomCenter,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: i >= highlightFrom && i <= highlightTo
-                          ? pc.bad.withValues(alpha: 0.7)
-                          : normal,
-                      borderRadius:
-                          const BorderRadius.vertical(top: Radius.circular(4)),
+                      color: v == null
+                          ? pc.track
+                          : v < _spikeScore
+                              ? pc.bad.withValues(alpha: 0.7)
+                              : pc.good.withValues(alpha: v >= kScoreGoal ? 0.8 : 0.4),
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
                     ),
                   ),
                 ),
@@ -197,49 +264,118 @@ class _BarChart extends StatelessWidget {
   }
 }
 
-class _SessionTile extends StatelessWidget {
-  const _SessionTile(this.icon, this.name, this.duration, this.score, this.color);
+class _SessionTile extends ConsumerWidget {
+  const _SessionTile(this.s);
+  final SessionSummary s;
 
-  final IconData icon;
-  final String name;
-  final String duration;
-  final int score;
-  final Color color;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final pc = context.postureColors;
+    final scheme = Theme.of(context).colorScheme;
+    final score = s.score;
+    final color = score == null ? scheme.outline : (score >= 70 ? pc.good : pc.bad);
+    final h = s.start.hour;
+    final icon = h < 12 ? Icons.light_mode_outlined : (h < 17 ? Icons.coffee_outlined : Icons.nightlight_outlined);
+    final title = s.row.label?.isNotEmpty == true
+        ? s.row.label!
+        : '${h < 12 ? 'Morning' : (h < 17 ? 'Afternoon' : 'Evening')} session · ${s.start.day}/${s.start.month}';
+    final bat = s.batteryUsed;
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: () => showDialog<void>(context: context, builder: (_) => _RateSessionDialog(s)),
+      child: AppCard(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          CircleAvatar(radius: 24, backgroundColor: color.withValues(alpha: 0.12), child: Icon(icon, color: color)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                Text(
+                  '${formatDuration(s.duration.inSeconds.toDouble())} · ${s.row.episodes} slouch'
+                  '${bat != null ? ' · battery −$bat%' : ''}',
+                  style: text.bodyMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Row(children: [
+                  for (var i = 1; i <= 5; i++)
+                    Icon(i <= (s.row.rating ?? 0) ? Icons.star : Icons.star_border, size: 16, color: scheme.primary),
+                ]),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(score == null ? '—' : '$score',
+                  style: text.headlineSmall?.copyWith(color: color, fontWeight: FontWeight.w800)),
+              const Caption('Score'),
+            ],
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// SRS "session rating": the user rates a session 1–5 and can name it.
+class _RateSessionDialog extends ConsumerStatefulWidget {
+  const _RateSessionDialog(this.s);
+  final SessionSummary s;
+
+  @override
+  ConsumerState<_RateSessionDialog> createState() => _RateSessionDialogState();
+}
+
+class _RateSessionDialogState extends ConsumerState<_RateSessionDialog> {
+  late int? _rating = widget.s.row.rating;
+  late final _label = TextEditingController(text: widget.s.row.label ?? '');
+
+  @override
+  void dispose() {
+    _label.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return AppCard(
-      padding: const EdgeInsets.all(16),
-      child: Row(children: [
-        CircleAvatar(
-          radius: 24,
-          backgroundColor: color.withValues(alpha: 0.12),
-          child: Icon(icon, color: color),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name,
-                  style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              Text('$duration duration', style: text.bodyMedium),
-            ],
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text('$score%',
-                style: text.headlineSmall
-                    ?.copyWith(color: color, fontWeight: FontWeight.w800)),
-            const Caption('Score'),
-          ],
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Rate this session'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Wrap(children: [
+          for (var i = 1; i <= 5; i++)
+            IconButton(
+              tooltip: '$i star${i == 1 ? '' : 's'}',
+              onPressed: () => setState(() => _rating = i),
+              icon: Icon(i <= (_rating ?? 0) ? Icons.star : Icons.star_border, color: scheme.primary),
+            ),
+        ]),
+        TextField(
+          controller: _label,
+          decoration: const InputDecoration(labelText: 'Name (e.g. Desk work)'),
         ),
       ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () async {
+            final nav = Navigator.of(context);
+            await ref
+                .read(historyRepositoryProvider)
+                .rateSession(widget.s.row.id, rating: _rating, label: _label.text.trim());
+            nav.pop();
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

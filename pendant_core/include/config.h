@@ -15,7 +15,7 @@ typedef struct {
   int8_t vibPin;          // header pin D0..D10, -1 = none
   uint8_t calValid;       // neutral stored
   uint8_t fwdValid;       // forward direction stored (CAL FWD) → signed pitch/roll
-  uint8_t _pad;
+  uint8_t batPin;         // battery divider on header pin D(batPin-1), 0 = none / board default (C6 only)
   float ref[3];           // neutral gravity (unit vector)
   float fwd[3];           // gravity while leaning forward (unit vector)
   uint16_t v[K_COUNT];    // posture/alert parameters, see cfgDefs

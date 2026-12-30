@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:postura/features/history/data/history_db.dart';
 import 'package:postura/core/theme/app_theme.dart';
 import 'package:postura/core/theme/theme_mode_provider.dart';
 import 'package:postura/features/auth/auth_controller.dart';
@@ -10,6 +11,7 @@ import 'package:postura/features/sensor/data/sensor_link.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_sensor_link.dart';
+import 'support/test_db.dart';
 
 class _FakeAuth extends AuthController {
   _FakeAuth(this._s);
@@ -42,6 +44,7 @@ void main() {
           overrides: [
             sharedPrefsProvider.overrideWithValue(prefs),
             sensorLinkProvider.overrideWithValue(FakeSensorLink()),
+            historyDbProvider.overrideWithValue(testHistoryDb()),
             authControllerProvider.overrideWith(() => _FakeAuth(AuthState(
                 online ? AuthMode.online : AuthMode.offline,
                 userId: 'u1',

@@ -76,7 +76,11 @@ class SensorCard extends ConsumerWidget {
             Text(s.error!, style: text.bodySmall?.copyWith(color: scheme.error)),
           ],
           const SizedBox(height: 20),
-          Caption(s.battery == null ? 'Battery · not reported' : 'Battery · ${s.battery}%'),
+          Caption(s.batteryNotMeasured
+              ? 'Battery · not measured on this board'
+              : s.battery == null
+                  ? 'Battery · not reported'
+                  : 'Battery · ${s.battery}%${s.posture?.lowBattery == true ? ' · low' : ''}'),
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(8),

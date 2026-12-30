@@ -31,6 +31,7 @@ Folders (feature-first): `lib/core/{theme,layout,widgets,db,ble}`, `lib/features
 7. Tune with CSV recordings (upright, slouch, lean-to-type, walk, stand/sit) from the Linux debug screen.
 
 ## Local DB (Drift / SQLite) — decided
+**Built 2026-12-29 (D-032):** `hour_buckets`, `pendant_events`, `sessions`, `reflections` in `postura/lib/features/history/data/history_db.dart` (see HISTORY.md). Below = full target incl. sync columns (Phase 4).
 Tables (all rows carry `updated_at`, `sync_state` where synced):
 - `devices` (id, ble_id, name, model, fw, last_seen)
 - `calibrations` (id, device_id, gx, gy, gz neutral vector, created_at)
@@ -54,7 +55,7 @@ Raw samples are never stored except explicit CSV recordings in `recordings/` (gi
 0. Scaffold, theme, responsive shell, docs ✅
 1. BLE: scan, connect, NUS notify, legacy+v1 parser, auto-reconnect, debug screen
 2. Posture engine on the pendant + calibration + settings page ✅ (fw 0.3.0); CSV recording/tuning on real wear ⏳
-3. Drift DB, aggregates, real data in Dashboard/Trends/Coach
+3. Drift DB, aggregates, real data in Dashboard/Trends/Coach ✅ (2026-12-29, docs/HISTORY.md — data = pendant `STATS?` counters + events, D-032)
 4. Auth + cloud sync (after cloud decisions in DECISIONS.md)
 5. Notifications + background BLE (iOS bluetooth-central, Android foreground service)
 6. iPhone build pipeline (Codemagic unsigned + sideload) and on-device test

@@ -52,6 +52,8 @@ void main() {
     expect(e.dismissed, isTrue);
     expect(e.reactionS, 12);
     expect(e.battery, 55);
+    d[7] = 5; // LOWBAT (fw 0.4.1)
+    expect(PendantEvent.parse(d).kind, PendantEventKind.lowBattery);
   });
 
   test('packet kinds never collide: posture/event are not raw v1, raw v1 is not posture', () {

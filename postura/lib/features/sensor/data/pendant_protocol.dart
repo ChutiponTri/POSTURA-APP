@@ -37,6 +37,7 @@ class PostureFrame {
   bool get alertsEnabled => flags & 0x10 != 0;
   bool get forwardCalibrated => flags & 0x20 != 0;
   bool get timeSynced => flags & 0x40 != 0;
+  bool get lowBattery => flags & 0x80 != 0;
 
   static bool matches(Uint8List d) => d.length == 14 && d[0] == 0x81;
 
@@ -57,7 +58,7 @@ class PostureFrame {
   }
 }
 
-enum PendantEventKind { alert, end, ack, snooze, unknown }
+enum PendantEventKind { alert, end, ack, snooze, lowBattery, unknown }
 
 /// Something the pendant did (buzz, episode end, dismissal) — feeds history/analytics.
 @immutable
@@ -86,6 +87,16 @@ class PendantEvent {
   final int? reactionS; // first buzz → corrected
   final int? battery;
 
+  /// Wire value of [kind] (BLE_PROTOCOL.md event packet byte 7).
+  int get rawKind => switch (kind) {
+        PendantEventKind.alert => 1,
+        PendantEventKind.end => 2,
+        PendantEventKind.ack => 3,
+        PendantEventKind.snooze => 4,
+        PendantEventKind.lowBattery => 5,
+        PendantEventKind.unknown => 0,
+      };
+
   static bool matches(Uint8List d) => d.length == 18 && d[0] == 0x82;
 
   static PendantEvent parse(Uint8List d) {
@@ -101,6 +112,7 @@ class PendantEvent {
         2 => PendantEventKind.end,
         3 => PendantEventKind.ack,
         4 => PendantEventKind.snooze,
+        5 => PendantEventKind.lowBattery,
         _ => PendantEventKind.unknown,
       },
       count: d[8],
@@ -241,4 +253,50 @@ Map<String, String> parseKeyValues(String line) {
     if (i > 0) out[tok.substring(0, i)] = tok.substring(i + 1);
   }
   return out;
+}
+
+/// `STATS up=… good=… warn=… slouch=… moving=… nocal=… episodes=… alerts=… acks=… score=… bat0=… bat=…`
+/// (firmware ≥ 0.4.1): counters since the pendant was switched on.
+@immutable
+class PendantStats {
+  const PendantStats({
+    required this.upS,
+    required this.goodS,
+    required this.warnS,
+    required this.slouchS,
+    required this.movingS,
+    required this.nocalS,
+    required this.episodes,
+    required this.alerts,
+    required this.acks,
+    this.batteryStart,
+    this.battery,
+  });
+
+  final int upS;
+  final double goodS, warnS, slouchS, movingS, nocalS;
+  final int episodes, alerts, acks;
+  final int? batteryStart, battery;
+
+  static PendantStats? parse(String line) {
+    if (!line.startsWith('STATS ')) return null;
+    final kv = parseKeyValues(line);
+    int? i(String k) => int.tryParse(kv[k] ?? '');
+    final up = i('up');
+    if (up == null) return null;
+    int? pct(String k) => (i(k) ?? -1) < 0 ? null : i(k);
+    return PendantStats(
+      upS: up,
+      goodS: (i('good') ?? 0).toDouble(),
+      warnS: (i('warn') ?? 0).toDouble(),
+      slouchS: (i('slouch') ?? 0).toDouble(),
+      movingS: (i('moving') ?? 0).toDouble(),
+      nocalS: (i('nocal') ?? 0).toDouble(),
+      episodes: i('episodes') ?? 0,
+      alerts: i('alerts') ?? 0,
+      acks: i('acks') ?? 0,
+      batteryStart: pct('bat0'),
+      battery: pct('bat'),
+    );
+  }
 }

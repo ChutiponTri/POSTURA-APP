@@ -29,6 +29,7 @@ class SensorState {
     this.error,
     this.posture,
     this.firmware,
+    this.hardware,
     this.pendantCfg,
     this.calibrated,
     this.lastEvent,
@@ -54,6 +55,12 @@ class SensorState {
 
   /// Firmware version from `INFO?`; null = not asked yet / firmware without commands.
   final String? firmware;
+
+  /// Board from `INFO? hw=` (`xiao-sense`, `xiao-esp32c6`).
+  final String? hardware;
+
+  /// The board has no battery measurement (XIAO ESP32-C6 without a divider on D0).
+  bool get batteryNotMeasured => hardware == 'xiao-esp32c6' && battery == null;
 
   /// Alert parameters read from the pendant (`CFG?`).
   final Map<String, int>? pendantCfg;
@@ -82,6 +89,7 @@ class SensorState {
     String? error,
     PostureFrame? posture,
     String? firmware,
+    String? hardware,
     Map<String, int>? pendantCfg,
     bool? calibrated,
     PendantEvent? lastEvent,
@@ -104,6 +112,7 @@ class SensorState {
         error: clearError ? null : error ?? this.error,
         posture: clearLive ? null : posture ?? this.posture,
         firmware: clearLive ? null : firmware ?? this.firmware,
+        hardware: clearLive ? null : hardware ?? this.hardware,
         pendantCfg: clearLive ? null : pendantCfg ?? this.pendantCfg,
         calibrated: clearLive ? null : calibrated ?? this.calibrated,
         lastEvent: clearLive ? null : lastEvent ?? this.lastEvent,
@@ -258,7 +267,14 @@ class SensorController extends Notifier<SensorState> {
         deviceName: name ?? state.deviceName,
         clearError: true));
     try {
-      await _link.connect(id, timeout: const Duration(seconds: 15));
+      try {
+        await _link.connect(id, timeout: const Duration(seconds: 15));
+      } catch (_) {
+        // BlueZ forgets un-bonded devices it has not seen recently ("not available"); a scan
+        // re-discovers the remembered pendant so the next connect can find it.
+        if (attempt != _attempt || !await _discover(id) || attempt != _attempt) rethrow;
+        await _link.connect(id, timeout: const Duration(seconds: 15));
+      }
       if (attempt != _attempt) return;
       final tx = await _link.openTx(id);
       if (attempt != _attempt) return;
@@ -284,6 +300,29 @@ class SensorController extends Notifier<SensorState> {
       _teardownLink();
       _set(state.copyWith(status: SensorStatus.reconnecting, error: _friendly(e)));
       _scheduleRetry();
+    }
+  }
+
+  /// How long [connect] scans for a remembered device the OS no longer knows.
+  @visibleForTesting
+  static Duration discoverTimeout = const Duration(seconds: 10);
+
+  /// Scans until [id] is seen (true) or [discoverTimeout] passes (false).
+  Future<bool> _discover(String id) async {
+    final seen = Completer<bool>();
+    final sub = _link.scanResults.listen((d) {
+      if (d.id.toLowerCase() == id.toLowerCase() && !seen.isCompleted) seen.complete(true);
+    });
+    try {
+      await _link.startScan();
+      return await seen.future.timeout(discoverTimeout, onTimeout: () => false);
+    } catch (_) {
+      return false;
+    } finally {
+      await sub.cancel();
+      try {
+        await _link.stopScan();
+      } catch (_) {}
     }
   }
 
@@ -409,7 +448,7 @@ class SensorController extends Notifier<SensorState> {
     for (final l in cfgLines.where((l) => l.startsWith('CFG '))) {
       cfg.addAll(PendantCfg.parseLine(l));
     }
-    _set(state.copyWith(firmware: kv['fw'], calibrated: kv['cal'] == '1', pendantCfg: cfg));
+    _set(state.copyWith(firmware: kv['fw'], hardware: kv['hw'], calibrated: kv['cal'] == '1', pendantCfg: cfg));
   }
 
   /// Writes changed alert parameters; returns an error text or null. warn+slouch are always sent

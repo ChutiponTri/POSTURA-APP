@@ -16,6 +16,7 @@ void configLoad(void) {
   Config tmp;
   if (boardStoreLoad(&tmp, sizeof(tmp)) && tmp.magic == CONFIG_MAGIC) cfg = tmp;
   if (cfg.vibPin < -1 || cfg.vibPin > 10) cfg.vibPin = -1;
+  if (cfg.batPin > 11) cfg.batPin = 0;
   for (int i = 0; i < K_COUNT; i++) {
     if (cfg.v[i] < cfgDefs[i].min || cfg.v[i] > cfgDefs[i].max) cfg.v[i] = cfgDefs[i].def;
   }

@@ -64,6 +64,7 @@ tasks (race), queue carried an unused `millis()`; no seq; DIS placeholder; BAS f
 | F12 | Flash event/minute log (QSPI 2 MB), session start/end events | ⏳ |
 | F11 | **0.4.0 shared core** (`pendant_core/`, D-029): engine/commands/motor/sensor loop/config moved out of XIAO/src; XIAO keeps setup/main/board.cpp (`lib_deps = symlink://../pendant_core`, `-I include`). New: IMU read failures (25 in a row) → `imuFault` (flags bit2, motor stopped, episode ended), re-init every 5 s; posture packets keep flowing while faulted; VIBSCAN skips pins the board marks busy | ✅ XIAO builds (same size); **XIAO not reflashed yet** (not connected) — flash + `INFO?` → fw=0.4.0, settings kept (`PST3` unchanged) |
 | F13 | **ESP32-C6 port 0.4.0** (ESP-IDF 5.5, NimBLE) — see section below | ✅ flashed 2026-12-29 on `SmartHealth-C6-836A`, serial + BLE verified |
+| F14 | **0.4.1**: C6 power (auto light sleep 40–160 MHz, BLE modem sleep, MAC/BB power-down; off while USB connected), motor shake ignored by the motion gate, low-battery event/flag, `STATS?` session counters + score | ✅ C6 flashed + verified (BLE replies/stream OK **with light sleep forced on**); XIAO built — **user flashes** |
 | F6 | `platformio.ini` in repo with build flags `FW_VERSION`, `NAME_PREFIX`, `VIB_PIN_DEFAULT`; removed unused U8g2/ArduinoJson; vendored `lib/` left as is | ✅ (lib cleanup later, needs testing) |
 
 Files: `src/{main,setup,sensor,comm,vibe,battery,config}.cpp`, `include/*.h`. Settings persist in `/postura.cfg`
@@ -101,10 +102,22 @@ Settings: `sdkconfig.defaults` (delete `sdkconfig.seeed_xiao_esp32c6` to regener
 | Board pins | user LED GPIO15 off (HIGH); RF switch GPIO3 LOW + GPIO14 LOW = built-in antenna |
 | Settings | NVS blob `postura/cfg` (same `Config` struct/magic as XIAO) |
 | Watchdog | task WDT 8 s on the sensor task → panic reboot; brownout detector on |
-| Battery | **not measurable**: the XIAO ESP32-C6 has no on-board VBAT divider or charge pin → `BAT? mv=0 pct=-1`, battery byte 255. To add: BAT+ → 200 k → D0 → 200 k → GND, then `-DBAT_ADC_DPIN=0` in platformio.ini |
+| Battery | **not measurable**: the XIAO ESP32-C6 has no on-board VBAT divider or charge pin → `BAT? mv=0 pct=-1`, battery byte 255. To add: BAT+ → 200 k → D0 → 200 k → GND, then `BATPIN 0` (saved, no rebuild; `ADC?` shows D0–D2 voltages to find an existing divider) |
 | Wi-Fi / 802.15.4 | never started |
 Verified 2026-12-29: `INFO? BAT? STATE? CFG? CFG set/validation, CAL (kept after reboot), CAL FWD (rejected flat), BUZZ, VIB, VIBSCAN (D4/D5 skipped), TIME, LOG?`
 over USB; over BLE (`tools/pendant.py --name SmartHealth-C6`): same replies, raw v1 + posture packets, 0 % loss.
 **Not tested:** motor actually buzzing (wiring on this board unknown to me), slouch on body.
-Open (C6): battery divider; ROM boot leaves GPIO17 as UART RX with pull-up for ~0.3 s before `app_main` → the
+Power (0.4.1): light sleep makes the USB-JTAG port unreliable, so it is blocked while USB is plugged in
+(`CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION`). If an upload ever fails with `Errno 71`: hold **BOOT**, tap **RESET**, release BOOT, upload again.
+**C6 unit 836A state (2026-12-29):** running a *test* 0.4.1 build that light-sleeps even on USB → its USB port
+cannot enumerate (`error -71`), so it can't be flashed by USB until it reboots; the board is packaged (no BOOT/RESET
+access). Remote attempts failed: BLE traffic flood + USB port power-cycling (sudo) + CPU flood (the chip still sleeps
+between radio events). Works normally over BLE (engine, CFG, buzz). Ways back: (1) next time the case is opened,
+BOOT+RESET; (2) unplug USB, let the battery run flat, then plug USB while a watcher puts it in download mode at boot.
+**Rule: never flash a build that sleeps on USB to a packaged unit.** F15 (planned): firmware update over BLE (OTA),
+so packaged pendants never need buttons.
+F16 (proposed, D-036, needs user OK): **off-body state**. A pendant lying on a desk (tilt ≈ 105°) currently reads as
+SLOUCH, buzzes up to `maxrep` and makes the score 0. Idea: tilt > 75° for > 10 s or no micro-motion for N min →
+state OFF-BODY (excluded like MOVING, no buzz); new state value in the posture packet + `STATS off=`.
+Open (C6): battery divider (needed to see battery % at all); ROM boot leaves GPIO17 as UART RX with pull-up for ~0.3 s before `app_main` → the
 board's gate pull-down resistor (doc-esp32) must win; deep sleep / power (F5); bonding.

@@ -5,7 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import '../../core/widgets/page_body.dart';
 import '../auth/auth_controller.dart';
+import '../history/export.dart';
+import '../history/history_providers.dart';
+import '../history/history_repository.dart';
 import '../orgs/org_card.dart';
+import '../profile/persona.dart';
 import '../sensor/data/pendant_protocol.dart';
 import '../sensor/sensor_card.dart';
 import '../sensor/sensor_controller.dart';
@@ -85,6 +89,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             label: const Text('Adjust thresholds & vibration'),
             onPressed: () => context.go('/settings/alerts'),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Smart warnings'),
+            subtitle: const Text('Heads-up on the dashboard at the hours you usually slouch'),
+            value: ref.watch(smartWarningsProvider),
+            onChanged: (v) => ref.read(smartWarningsProvider.notifier).set(v),
+          ),
         ],
       ),
     );
@@ -144,7 +155,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 12),
         ResponsiveGrid(
             maxColumns: 2,
-            children: [const _AccountCard(), const OrgCard(), appearance]),
+            children: [const _AccountCard(), const PersonaCard(), const OrgCard(), appearance, const _DataCard()]),
       ],
     );
   }
@@ -228,6 +239,42 @@ class _AccountCard extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _DataCard extends ConsumerWidget {
+  const _DataCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.storage_outlined, color: scheme.primary),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Your data', style: text.titleMedium)),
+        ]),
+        const SizedBox(height: 8),
+        Text('Posture history is stored on this device. Export it as CSV files (open in Excel).',
+            style: text.bodyMedium),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.file_download_outlined),
+          label: const Text('Export CSV'),
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            try {
+              final path = await exportHistoryCsv(ref.read(historyRepositoryProvider));
+              messenger.showSnackBar(SnackBar(content: Text('Exported to $path')));
+            } catch (e) {
+              messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+            }
+          },
+        ),
+      ]),
     );
   }
 }

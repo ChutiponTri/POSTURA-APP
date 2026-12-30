@@ -13,7 +13,8 @@ app (`lib/features/sensor/data/pendant_protocol.dart`, `lib/features/settings/al
    - `tilt = acos(g·n)`; with FWD: `pitch = atan2(g·f, g·n)` (+ = forward), `roll = atan2(g·s, g·n)`.
      Without FWD: pitch = tilt (unsigned), roll = 0, side check off.
 3. **Motion gate**: |gyro| > `motion` °/s → MOVING; stays MOVING until still for `still` s. MOVING pauses the timer
-   (doesn't reset it) so walking/bending/swinging never triggers a buzz.
+   (doesn't reset it) so walking/bending/swinging never triggers a buzz. The pendant's **own motor** is ignored
+   (gyro not checked while it buzzes + 200 ms), otherwise every buzz would count as movement (found on the C6, 0.4.1).
 4. **Level with hysteresis**: GOOD → WARN when pitch > `warn`; → SLOUCH when pitch > `slouch` (or |roll| > `side`
    if side ≠ 0). Leaving a level needs `hyst` ° below its limit.
 5. **Episode** = continuous SLOUCH. Timer `held` counts only while not moving.
@@ -70,9 +71,15 @@ summary + preset chip.
 `ACK` · `SNOOZE`. Time = unix s after the app's `TIME` on connect, else uptime s (flag). Stored in a 64-entry RAM
 ring on the pendant: `LOG?` replays, `LOG ACK <id>` drops. Flash log (survives power-off) = next step (F12).
 
+## Session counters + score (fw 0.4.1, D-030)
+`STATS?` → seconds in each state since power-on, episodes, buzzes, app dismissals, battery at start/now and
+`score` = 100 × (GOOD + ½ WARNING) / (GOOD + WARNING + SLOUCH); goal 90. Low battery (≤ 15 %, not charging) →
+event `LOWBAT` once + flag bit7 (no buzz, so it is never confused with a posture alert).
+
 ## Known limits / to tune with real wear
 - **Free-hanging pendant**: when the user leans far forward the pendant can swing off the chest and hang plumb
   ≈ looks upright. Mitigations: SRS form factor (collar/short cord), `tau`, later a swing detector (pendulum
   oscillation at ~0.8 Hz while tilt ≈ 0) → treat as slouch. Needs CSV recordings of real wear.
 - Thresholds are angles of the **chest at the pendant**, not spine angles; presets are starting points, tune on users.
-- Smart warning windows (SRS "warn at times you usually slouch") = app logic later: app adjusts `CFG en`/grace by time.
+- Smart warning (SRS "warn at times you usually slouch") = app heads-up banner at usual slouch hours (D-033, HISTORY.md); adjusting `CFG` by time of day / notifications = Phase 5.
+- **Pendant off the body** (desk, bag) currently classifies as SLOUCH and buzzes → off-body state proposed (D-036 / F16).

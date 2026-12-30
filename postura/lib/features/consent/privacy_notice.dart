@@ -3,7 +3,7 @@
 ///
 /// Bump [kPrivacyVersion] whenever the meaning changes: every user is asked to
 /// accept again, and the accepted version is stored in `profiles`.
-const kPrivacyVersion = '2026-12-25';
+const kPrivacyVersion = '2026-12-29';
 
 class NoticeSection {
   const NoticeSection(this.title, this.body);
@@ -27,7 +27,7 @@ const kPrivacySections = [
     'When you are signed in, Postura backs up and syncs: daily posture '
         'summaries (score, time in good / warning / slouch posture, hourly '
         'breakdown, times of slouch alerts), sessions, your daily reflections, '
-        'your profile (name, occupation, birth year if you enter them), your '
+        'your profile (name, occupation, birth year and sex if you enter them), your '
         'account email, and basic sensor info (name, model, firmware). Data is '
         'stored with our cloud provider, Supabase.',
   ),

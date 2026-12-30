@@ -50,6 +50,8 @@ static bool timeSynced = false;
 static uint16_t eventId = 0;
 static uint16_t postureSeq = 0;
 static float sinceTx = 0;
+static bool lowBat = false;
+static PostureStats stats = {{0, 0, 0, 0, 0}, 0, 0, 0, 255};
 
 // ---------------------------------------------------------------------------
 // Event ring (RAM). Each event = the 18-byte packet sent to the phone.
@@ -147,6 +149,7 @@ void postureClearCal(void) { cfg.calValid = 0; cfg.fwdValid = 0; }
 void postureAck(void) {
   if (level == ST_SLOUCH && !dismissed) {
     dismissed = true;
+    stats.acks++;
     vibrate(0, 0, 0);
     emitEvent(EV_ACK, live.alerts, (millis() - episodeStartMs) / 1000, peakDeg, 0xFFFF);
   }
@@ -161,6 +164,24 @@ void postureSnooze(uint16_t minutes) {
 void postureBuzzPattern(void) { vibrate(V(K_ON), V(K_PULSES), V(K_PWR), V(K_OFF)); }
 
 PostureLive postureLive(void) { return live; }
+
+PostureStats postureStats(void) { return stats; }
+void postureStatsReset(void) {
+  uint8_t b = stats.batStart;
+  memset(&stats, 0, sizeof(stats));
+  stats.batStart = batteryPct != 255 ? batteryPct : b;
+}
+
+void postureBattery(uint8_t pct, bool charging) {
+  if (pct == 255) return;
+  if (stats.batStart == 255) stats.batStart = pct;
+  if (!lowBat && !charging && pct <= LOW_BAT_PCT) {
+    lowBat = true;
+    emitEvent(EV_LOWBAT, pct, 0, 0, 0xFFFF);
+  } else if (lowBat && (charging || pct >= LOW_BAT_PCT + 10)) {
+    lowBat = false;
+  }
+}
 
 // ---------------------------------------------------------------------------
 static void computeAngles(const float *g, float &pitch, float &roll, float &tilt) {
@@ -211,7 +232,7 @@ static void sendPosturePacket(void) {
   p[11] = batteryPct;
   p[12] = (batteryCharging ? 0x01 : 0) | (vibeBusy() ? 0x02 : 0) | (imuFault ? 0x04 : 0) |
           (live.snoozed ? 0x08 : 0) | (V(K_EN) ? 0x10 : 0) | (cfg.fwdValid ? 0x20 : 0) |
-          (timeSynced ? 0x40 : 0);
+          (timeSynced ? 0x40 : 0) | (lowBat ? 0x80 : 0);
   p[13] = live.alerts;
   txSend(p, sizeof(p));
 }
@@ -226,7 +247,11 @@ void postureStep(const Sample &s, float dt) {
   // 2. motion gate (walking, bending, swinging): pause, don't count
   float gyro = sqrtf(s.gx * s.gx + s.gy * s.gy + s.gz * s.gz);
   uint32_t now = millis();
-  if (gyro > V(K_MOTION)) lastMotionMs = now ? now : 1;
+  // the pendant's own motor shakes the IMU: ignore the gyro while it runs (+200 ms ring-down)
+  static uint32_t motorQuietAt = 0;
+  if (vibeBusy()) motorQuietAt = now + 200;
+  bool motorShake = (int32_t)(motorQuietAt - now) > 0;
+  if (gyro > V(K_MOTION) && !motorShake) lastMotionMs = now ? now : 1;
   bool moving = lastMotionMs && (now - lastMotionMs) < (uint32_t)V(K_STILL) * 1000UL + 300;
 
   live.snoozed = snoozeUntilMs && (int32_t)(snoozeUntilMs - now) > 0;
@@ -259,6 +284,7 @@ void postureStep(const Sample &s, float dt) {
 
     if (newLevel == ST_SLOUCH && level != ST_SLOUCH) {  // episode starts
       episodeStartMs = now ? now : 1;
+      stats.episodes++;
       heldS = 0;
       nextAlertAt = V(K_GRACE);
       live.alerts = 0;
@@ -283,6 +309,7 @@ void postureStep(const Sample &s, float dt) {
         live.graceLeft = left <= 0 ? 0 : (left > 254 ? 254 : (uint8_t)ceilf(left));
         if (heldS >= nextAlertAt && !moving) {
           live.alerts++;
+          stats.alerts++;
           if (live.alerts == 1) firstAlertMs = now;
           nextAlertAt = heldS + V(K_REPEAT);
           postureBuzzPattern();
@@ -292,6 +319,7 @@ void postureStep(const Sample &s, float dt) {
     }
   }
 
+  if (live.state < 5) stats.stateS[live.state] += dt;
   postureTick(dt);
 }
 

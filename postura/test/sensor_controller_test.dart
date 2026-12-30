@@ -26,8 +26,30 @@ void main() {
 
   Future<void> settle([int ms = 0]) => Future.delayed(Duration(milliseconds: ms));
 
-  setUp(() => SensorController.retryDelay = (s) => Duration(milliseconds: s * 20));
-  tearDown(() => SensorController.retryDelay = (s) => Duration(seconds: s));
+  setUp(() {
+    SensorController.retryDelay = (s) => Duration(milliseconds: s * 20);
+    SensorController.discoverTimeout = const Duration(milliseconds: 10);
+  });
+  tearDown(() {
+    SensorController.retryDelay = (s) => Duration(seconds: s);
+    SensorController.discoverTimeout = const Duration(seconds: 10);
+  });
+
+  test('remembered device the OS forgot: connect scans to re-discover it, then connects', () async {
+    SharedPreferences.setMockInitialValues({'sensor.last_id': 'cc', 'sensor.last_name': 'SmartHealth-XIAO-TEST'});
+    final p = await SharedPreferences.getInstance();
+    final link = FakeSensorLink()..forgotten.add('cc');
+    final c = ProviderContainer(overrides: [
+      sharedPrefsProvider.overrideWithValue(p),
+      sensorLinkProvider.overrideWithValue(link),
+    ]);
+    addTearDown(c.dispose);
+    c.read(sensorControllerProvider);
+    await settle(30);
+    expect(c.read(sensorControllerProvider).status, SensorStatus.streaming);
+    expect(link.connectCalls, 2);
+    expect(link.scanning, isFalse);
+  });
 
   test('scan → connect → stream → drop → auto-reconnect → disconnect', () async {
     final (c, link, prefs) = await setUpContainer();

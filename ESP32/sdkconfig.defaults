@@ -26,3 +26,13 @@ CONFIG_ESP_TASK_WDT_INIT=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=8
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_BROWNOUT_DET=y
+
+# Power (target: a full day on the 400 mAh cell). Auto light sleep between 20 ms IMU reads and BLE events;
+# CPU 160 MHz when busy, 40 MHz idle. No 32 kHz crystal on the XIAO C6 -> BLE sleep keeps the main XTAL as clock.
+# While USB is connected (serial monitor / charging) light sleep is blocked so the console keeps working.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_BT_LE_SLEEP_ENABLE=y
+CONFIG_BT_LE_LP_CLK_SRC_MAIN_XTAL=y
+CONFIG_ESP_PHY_MAC_BB_PD=y
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y

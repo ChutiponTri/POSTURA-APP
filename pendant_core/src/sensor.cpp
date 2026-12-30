@@ -52,6 +52,7 @@ void sensor_task(void *pvParam) {
   setFault(!boardImuInit());
   postureInit();
   batteryUpdate();
+  postureBattery(batteryPct, batteryCharging);
 
   uint16_t seq = 0;
   float acc[6] = {0};
@@ -103,6 +104,7 @@ void sensor_task(void *pvParam) {
     if (millis() - lastBattery >= BATTERY_PERIOD_MS) {
       lastBattery = millis();
       batteryUpdate();
+      postureBattery(batteryPct, batteryCharging);
       if (batteryPct != lastBatteryPct && batteryPct != 255) {
         lastBatteryPct = batteryPct;
         boardBatteryNotify(batteryPct);

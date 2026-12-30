@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:postura/features/history/data/history_db.dart';
 import 'package:postura/core/theme/app_theme.dart';
 import 'package:postura/core/theme/theme_mode_provider.dart';
 import 'package:postura/features/auth/sign_in_screen.dart';
@@ -11,6 +12,7 @@ import 'package:postura/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_sensor_link.dart';
+import 'support/test_db.dart';
 
 /// Renders every tab at phone/iPad sizes in both orientations and both themes,
 /// failing on any overflow or exception.
@@ -38,6 +40,7 @@ void main() {
           overrides: [
             sharedPrefsProvider.overrideWithValue(prefs),
             sensorLinkProvider.overrideWithValue(FakeSensorLink()),
+            historyDbProvider.overrideWithValue(testHistoryDb()),
           ],
           child: const PosturaApp(),
         ));
@@ -52,6 +55,16 @@ void main() {
           await tester.pumpAndSettle();
           // Overflow / layout errors fail the test automatically with details.
         }
+
+        // Score info dialog must close cleanly (regression: popping with the
+        // tab's context hit Navigator '!_debugLocked').
+        await tester.tap(find.byTooltip('How the score works'));
+        await tester.pumpAndSettle();
+        expect(find.text('Posture score'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('Posture score'), findsNothing);
+        expect(find.text('Daily Progress'), findsOneWidget);
       });
 
       testWidgets('sign-in ${entry.key} ${dark ? "dark" : "light"}',
@@ -95,6 +108,7 @@ void main() {
           overrides: [
             sharedPrefsProvider.overrideWithValue(prefs),
             sensorLinkProvider.overrideWithValue(FakeSensorLink()),
+            historyDbProvider.overrideWithValue(testHistoryDb()),
           ],
           child: const PosturaApp(),
         ));

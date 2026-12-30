@@ -11,6 +11,7 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <math.h>
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -52,7 +53,7 @@ typedef struct { char b[CMD_MAX]; uint8_t n; uint32_t lastMs; bool burst; } Line
 static LineBuf lines[2];  // one per source, so BLE and USB serial never mix
 
 void reply(const char *fmt, ...) {
-  char buf[120];
+  char buf[160];
   va_list ap;
   va_start(ap, fmt);
   int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -179,6 +180,20 @@ static void execute(char *line) {
     reply("STATE %s pitch=%.1f roll=%.1f tilt=%.1f grace=%d alerts=%u snoozed=%d en=%u", stateName(l.state),
           l.pitch, l.roll, l.tilt, l.graceLeft == 255 ? -1 : l.graceLeft, l.alerts, l.snoozed ? 1 : 0,
           cfg.v[K_EN]);
+  } else if (!strcmp(c, "STATS?") || (!strcmp(c, "STATS") && argc < 2)) {
+    // score = % of tracked upright time that was GOOD (WARN counts half; moving / not calibrated excluded)
+    PostureStats st = postureStats();
+    float good = st.stateS[ST_GOOD], warn = st.stateS[ST_WARN], slouch = st.stateS[ST_SLOUCH];
+    float tracked = good + warn + slouch;
+    int score = tracked >= 1 ? (int)lroundf(100.0f * (good + 0.5f * warn) / tracked) : -1;
+    reply("STATS up=%lu good=%lu warn=%lu slouch=%lu moving=%lu nocal=%lu episodes=%u alerts=%u acks=%u score=%d "
+          "bat0=%d bat=%d",
+          (unsigned long)(millis() / 1000), (unsigned long)good, (unsigned long)warn, (unsigned long)slouch,
+          (unsigned long)st.stateS[ST_MOVING], (unsigned long)st.stateS[ST_NOCAL], st.episodes, st.alerts, st.acks,
+          score, st.batStart == 255 ? -1 : st.batStart, batteryPct == 255 ? -1 : batteryPct);
+  } else if (!strcmp(c, "STATS") && !strcmp(argv[1], "RESET")) {
+    postureStatsReset();
+    reply("OK STATS RESET");
   } else if (!strcmp(c, "CFG?") || (!strcmp(c, "CFG") && argc < 2)) {
     cmdCfgDump();
   } else if (!strcmp(c, "CFG") && !strcmp(argv[1], "RESET")) {
@@ -268,8 +283,10 @@ static void execute(char *line) {
     reply("OK VIBSCAN D0..D10, 0.4 s each - note the pin that buzzes");
     vibeScan();
     reply("OK VIBSCAN done");
+  } else if (boardCommand(argc, argv)) {
+    // handled by the board (board.cpp)
   } else {
-    reply("ERR unknown %s (INFO? BAT? STATE? CFG CAL ACK SNOOZE TIME LOG BUZZ STREAM RATE VIB VIBPIN VIBSCAN)", c);
+    reply("ERR unknown %s (INFO? BAT? STATE? STATS? CFG CAL ACK SNOOZE TIME LOG BUZZ STREAM RATE VIB VIBPIN VIBSCAN)", c);
   }
 }
 

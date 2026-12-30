@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/history/pendant_recorder.dart';
 import '../features/sensor/sensor_controller.dart';
 import 'package:go_router/go_router.dart';
 
@@ -23,7 +24,7 @@ const _destinations = [
 /// Responsive navigation shell:
 /// - compact (phone portrait): top app bar + bottom NavigationBar
 /// - medium/expanded (phone landscape, iPad): NavigationRail on the left
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
@@ -34,7 +35,9 @@ class AppShell extends StatelessWidget {
       );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // copies pendant stats/events into the local history DB while the app runs (after sign-in + consent)
+    ref.watch(pendantRecorderProvider);
     final size = context.windowSize;
     final appBar = _PosturaAppBar();
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:postura/features/history/data/history_db.dart';
 import 'package:postura/core/theme/app_theme.dart';
 import 'package:postura/core/theme/theme_mode_provider.dart';
 import 'package:postura/features/sensor/data/pendant_protocol.dart';
@@ -11,16 +12,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_pendant.dart';
 import 'support/fake_sensor_link.dart';
+import 'support/test_db.dart';
 
 void main() {
-  Future<(ProviderContainer, FakeSensorLink)> setUpContainer({bool firmware = true}) async {
+  Future<(ProviderContainer, FakeSensorLink)> setUpContainer({bool firmware = true, String hw = 'xiao-sense'}) async {
     SharedPreferences.setMockInitialValues({'sensor.last_id': 'aa', 'sensor.last_name': 'SmartHealth-XIAO-TEST'});
     final p = await SharedPreferences.getInstance();
     final link = FakeSensorLink();
-    if (firmware) FakePendant(link);
+    if (firmware) FakePendant(link, hw: hw);
     final c = ProviderContainer(overrides: [
       sharedPrefsProvider.overrideWithValue(p),
       sensorLinkProvider.overrideWithValue(link),
+      historyDbProvider.overrideWithValue(testHistoryDb()),
     ]);
     return (c, link);
   }
@@ -48,6 +51,24 @@ void main() {
     expect(s2.posture!.state, PendantPosture.slouch);
     expect(s2.posture!.graceLeft, 4);
     expect(s2.battery, 70);
+  });
+
+  test('ESP32-C6 without battery divider: battery "not measured"; low-battery flag decodes', () async {
+    final (c, link) = await setUpContainer(hw: 'xiao-esp32c6');
+    addTearDown(c.dispose);
+    c.read(sensorControllerProvider);
+    await settle(50);
+    link.sendBytes(FakePendant.postureBytes(battery: 255));
+    await settle(150);
+    var s = c.read(sensorControllerProvider);
+    expect(s.hardware, 'xiao-esp32c6');
+    expect(s.batteryNotMeasured, isTrue);
+
+    link.sendBytes(FakePendant.postureBytes(battery: 12, flags: 0x90));
+    await settle(150);
+    s = c.read(sensorControllerProvider);
+    expect(s.batteryNotMeasured, isFalse);
+    expect(s.posture!.lowBattery, isTrue);
   });
 
   test('applyConfig sends only changes (warn+slouch together) and handles errors', () async {
@@ -153,6 +174,7 @@ void main() {
     final c = ProviderContainer(overrides: [
       sharedPrefsProvider.overrideWithValue(p),
       sensorLinkProvider.overrideWithValue(FakeSensorLink()),
+      historyDbProvider.overrideWithValue(testHistoryDb()),
     ]);
     await tester.pumpWidget(UncontrolledProviderScope(
       container: c,

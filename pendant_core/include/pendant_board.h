@@ -38,4 +38,7 @@ bool boardPinScannable(int8_t d);                         // VIBSCAN may pulse i
 
 void watchdogFeed(void);
 
+// Board-specific commands (tokens upper-cased); return true if handled, e.g. C6 "ADC?" / "BATPIN".
+bool boardCommand(int argc, char **argv);
+
 #endif
